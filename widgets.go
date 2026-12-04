@@ -1,342 +1,194 @@
 package tide
 
-import (
-	"io"
-	"strings"
-)
+import "strings"
 
-// Overlay is the minimal surface a modal widget needs: where to draw, how big
-// the screen is, and a callback to repaint the underlying screen before the
-// modal draws itself on top. It lets widgets stay generic over the host app.
-type Overlay struct {
-	Out  io.Writer
-	Size func() Size
-	Base func() // repaint the screen under the modal (may be nil)
-	Next func() (byte, error)
-}
+// The modal widgets do not block and do not read input. The host app keeps
+// a widget while it is open, gives it each key from its own event loop with
+// Key, and draws it over its own frame with Draw. Key reports done once the
+// user confirmed or cancelled; the host then closes the widget.
 
-// Picker is a searchable, scrollable vertical list modal. Open blocks until
-// the user selects an item (returns it with ok=true), cancels (ok=false), or
-// the byte source errors.
+// Picker is a searchable, scrollable list. Typed text filters the items.
 type Picker struct {
-	ov Overlay
+	Title string
+	Items []string
+	query string
+	idx   int
 }
 
-// NewPicker returns a picker bound to an overlay surface.
-func NewPicker(ov Overlay) *Picker { return &Picker{ov: ov} }
+// Key handles a key. When done, ok tells whether the user picked an item;
+// Choice returns it.
+func (p *Picker) Key(k Key) (done, ok bool) {
+	shown := p.filtered()
+	switch {
+	case k.Name == KeyEnter:
+		return true, len(shown) > 0
+	case k.Name == KeyEscape || k.Mods&ModCtrl != 0 && k.Rune == 'c':
+		return true, false
+	case k.Name == KeyUp || k.Mods&ModCtrl != 0 && k.Rune == 'p':
+		p.idx--
+	case k.Name == KeyDown || k.Mods&ModCtrl != 0 && k.Rune == 'n':
+		p.idx++
+	case k.Name == KeyPageUp:
+		p.idx -= 10
+	case k.Name == KeyPageDown:
+		p.idx += 10
+	case k.Name == KeyBackspace:
+		if q := []rune(p.query); len(q) > 0 {
+			p.query = string(q[:len(q)-1])
+		}
+	case k.Text() != "":
+		p.query += k.Text()
+	}
+	p.idx = min(max(p.idx, 0), max(len(p.filtered())-1, 0))
+	return false, false
+}
 
-// Open runs the picker modal for the given title and items. Returns the
-// selected item and true on confirm, "" and false on cancel/error/empty.
-func (p *Picker) Open(title string, items []string) (string, bool) {
-	if len(items) == 0 {
-		return "", false
+// Choice returns the selected item, or "" if no item matches the filter.
+func (p *Picker) Choice() string {
+	if shown := p.filtered(); p.idx < len(shown) {
+		return shown[p.idx]
 	}
-	idx := 0
-	query := ""
-	filtered := append([]string(nil), items...)
-	refilter := func() {
-		filtered = filtered[:0]
-		q := strings.ToLower(strings.TrimSpace(query))
-		for _, item := range items {
-			if q == "" || strings.Contains(strings.ToLower(item), q) {
-				filtered = append(filtered, item)
-			}
-		}
-		if idx >= len(filtered) {
-			idx = len(filtered) - 1
-		}
-		if idx < 0 {
-			idx = 0
+	return ""
+}
+
+func (p *Picker) filtered() []string {
+	q := strings.ToLower(strings.TrimSpace(p.query))
+	var out []string
+	for _, item := range p.Items {
+		if strings.Contains(strings.ToLower(item), q) {
+			out = append(out, item)
 		}
 	}
-	for {
-		p.render(title, query, filtered, idx)
-		b, err := p.ov.Next()
-		if err != nil {
-			p.repaint()
-			return "", false
+	return out
+}
+
+// Draw draws the picker in the middle of f.
+func (p *Picker) Draw(f *Frame) {
+	shown := p.filtered()
+	x, y, w, h := modalBox(f, 92, max(len(shown), 1)+2, p.Title)
+	f.Text(x, y, "search: "+p.query, "")
+	rows := h - 2
+	start := max(0, p.idx-rows+1)
+	for i := 0; i < rows && start+i < len(shown); i++ {
+		marker, sgr := "  ", ""
+		if start+i == p.idx {
+			marker, sgr = "> ", "\x1b[7m"
 		}
-		switch b {
-		case 3:
-			p.repaint()
-			return "", false
-		case 27:
-			kind, _, _ := ReadEscape(p.ov.Next)
-			switch kind {
-			case EscUp:
-				if idx > 0 {
-					idx--
-				}
-			case EscDown:
-				if idx+1 < len(filtered) {
-					idx++
-				}
-			case EscPageUp:
-				idx -= 10
-				if idx < 0 {
-					idx = 0
-				}
-			case EscPageDown:
-				idx += 10
-				if idx >= len(filtered) {
-					idx = len(filtered) - 1
-				}
-			default:
-				p.repaint()
-				return "", false
-			}
-		case '\r', '\n':
-			p.repaint()
-			if len(filtered) == 0 {
-				return "", false
-			}
-			return filtered[idx], true
-		case 8, 127:
-			if query != "" {
-				query = query[:len(query)-1]
-				refilter()
-			}
-		default:
-			if b >= 32 {
-				query += string(rune(b))
-				refilter()
-			}
+		end := f.Text(x, y+2+i, marker+shown[start+i], sgr)
+		for ; end < x+w && sgr != ""; end++ {
+			f.Set(end, y+2+i, Cell{SGR: sgr})
 		}
 	}
 }
 
-func (p *Picker) repaint() {
-	if p.ov.Base != nil {
-		p.ov.Base()
-	} else {
-		WriteClipped(p.ov.Out, 1, 1, 80, "")
-	}
-}
-
-func (p *Picker) render(title, query string, items []string, idx int) {
-	if p.ov.Base != nil {
-		p.ov.Base()
-	}
-	size := p.ov.Size()
-	width := size.Cols - 8
-	if width > 92 {
-		width = 92
-	}
-	if width < 32 {
-		width = 32
-	}
-	height := len(items) + 5
-	maxHeight := size.Rows - 4
-	if height > maxHeight {
-		height = maxHeight
-	}
-	if height < 7 {
-		height = 7
-	}
-	top := (size.Rows - height) / 2
-	left := (size.Cols - width) / 2
-	if top < 1 {
-		top = 1
-	}
-	if left < 1 {
-		left = 1
-	}
-	DrawBox(p.ov.Out, top, left, width, height, title)
-	WriteClipped(p.ov.Out, top+2, left, width, "| search: "+query)
-	visible := height - 5
-	start := 0
-	if idx >= visible {
-		start = idx - visible + 1
-	}
-	for row := 0; row < visible; row++ {
-		itemIdx := start + row
-		line := "| "
-		if itemIdx < len(items) {
-			marker := "  "
-			if itemIdx == idx {
-				marker = "> "
-			}
-			line += marker + items[itemIdx]
-		}
-		WriteClipped(p.ov.Out, top+4+row, left, width, line)
-	}
-}
-
-// Confirm renders a yes/no dialog with the given prompt and blocks until the
-// user answers. It returns true only when the user confirms (selects Yes and
-// presses Enter, or presses y); it returns false on No, Escape, Ctrl-C, or an
-// empty prompt. A byte-source error is returned with false. Tab and the arrow
-// keys switch the selection, which defaults to No.
-func (ov Overlay) Confirm(prompt string) (bool, error) {
-	if prompt == "" {
-		return false, nil
-	}
-	yes := false
-	for {
-		ov.confirmRender(prompt, yes)
-		b, err := ov.Next()
-		if err != nil {
-			ov.repaintBase()
-			return false, err
-		}
-		switch b {
-		case 3: // Ctrl-C
-			ov.repaintBase()
-			return false, nil
-		case '\t':
-			yes = !yes
-		case 27:
-			kind, _, _ := ReadEscape(ov.Next)
-			switch kind {
-			case EscLeft, EscRight, EscUp, EscDown:
-				yes = !yes
-			default:
-				ov.repaintBase()
-				return false, nil
-			}
-		case '\r', '\n':
-			ov.repaintBase()
-			return yes, nil
-		case 'y', 'Y':
-			ov.repaintBase()
-			return true, nil
-		case 'n', 'N':
-			ov.repaintBase()
-			return false, nil
-		}
-	}
-}
-
-func (ov Overlay) repaintBase() {
-	if ov.Base != nil {
-		ov.Base()
-	}
-}
-
-func (ov Overlay) confirmRender(prompt string, yes bool) {
-	if ov.Base != nil {
-		ov.Base()
-	}
-	size := ov.Size()
-	width := size.Cols - 8
-	if width > 80 {
-		width = 80
-	}
-	if width < 32 {
-		width = 32
-	}
-	height := 6
-	top := (size.Rows - height) / 2
-	left := (size.Cols - width) / 2
-	if top < 1 {
-		top = 1
-	}
-	if left < 1 {
-		left = 1
-	}
-	DrawBox(ov.Out, top, left, width, height, "Confirm")
-	WriteClipped(ov.Out, top+2, left, width, "| "+prompt)
-	yesOpt, noOpt := "  Yes  ", "  No  "
-	if yes {
-		yesOpt = "> Yes  "
-	} else {
-		noOpt = "> No  "
-	}
-	WriteClipped(ov.Out, top+3, left, width, "| "+yesOpt+noOpt)
-	WriteClipped(ov.Out, top+4, left, width, "| Tab switch, Enter confirm, Esc cancel")
-}
-
-// Prompt is a single-line text input modal. Open blocks until the user
-// confirms (returns text, true), cancels (returns "", false), or the byte
-// source errors.
+// Prompt is a one-line text input.
 type Prompt struct {
-	ov Overlay
+	Title, Label string
+	text         []rune
+	cursor       int
 }
 
-func NewPrompt(ov Overlay) *Prompt { return &Prompt{ov: ov} }
+// NewPrompt returns a prompt with initial text and the cursor at its end.
+func NewPrompt(title, label, initial string) *Prompt {
+	t := []rune(initial)
+	return &Prompt{Title: title, Label: label, text: t, cursor: len(t)}
+}
 
-// Open runs the input modal. initial pre-fills the field.
-func (p *Prompt) Open(title, promptLabel, initial string) (string, bool) {
-	buf := []rune(initial)
-	cursor := len(buf)
-	for {
-		p.render(title, promptLabel, string(buf), cursor)
-		b, err := p.ov.Next()
-		if err != nil {
-			p.repaint()
-			return "", false
+// Key handles a key. When done, ok tells whether the user confirmed; Text
+// returns the text.
+func (p *Prompt) Key(k Key) (done, ok bool) {
+	switch {
+	case k.Name == KeyEnter:
+		return true, true
+	case k.Name == KeyEscape || k.Mods&ModCtrl != 0 && k.Rune == 'c':
+		return true, false
+	case k.Name == KeyLeft:
+		p.cursor = max(p.cursor-1, 0)
+	case k.Name == KeyRight:
+		p.cursor = min(p.cursor+1, len(p.text))
+	case k.Name == KeyHome || k.Mods&ModCtrl != 0 && k.Rune == 'a':
+		p.cursor = 0
+	case k.Name == KeyEnd || k.Mods&ModCtrl != 0 && k.Rune == 'e':
+		p.cursor = len(p.text)
+	case k.Name == KeyBackspace:
+		if p.cursor > 0 {
+			p.text = append(p.text[:p.cursor-1], p.text[p.cursor:]...)
+			p.cursor--
 		}
-		switch b {
-		case 3:
-			p.repaint()
-			return "", false
-		case 27:
-			kind, _, _ := ReadEscape(p.ov.Next)
-			switch kind {
-			case EscLeft:
-				if cursor > 0 {
-					cursor--
-				}
-			case EscRight:
-				if cursor < len(buf) {
-					cursor++
-				}
-			case EscHome:
-				cursor = 0
-			case EscEnd:
-				cursor = len(buf)
-			default:
-				p.repaint()
-				return "", false
-			}
-		case '\r', '\n':
-			p.repaint()
-			return string(buf), true
-		case 8, 127:
-			if cursor > 0 {
-				buf = append(buf[:cursor-1], buf[cursor:]...)
-				cursor--
-			}
-		default:
-			if b >= 32 {
-				r := rune(b)
-				buf = append(buf[:cursor], append([]rune{r}, buf[cursor:]...)...)
-				cursor++
-			}
-		}
+	case k.Text() != "":
+		r := []rune(k.Text())
+		p.text = append(p.text[:p.cursor], append(r, p.text[p.cursor:]...)...)
+		p.cursor += len(r)
 	}
+	return false, false
 }
 
-func (p *Prompt) repaint() {
-	if p.ov.Base != nil {
-		p.ov.Base()
-	}
+// Text returns the text typed so far.
+func (p *Prompt) Text() string { return string(p.text) }
+
+// Draw draws the prompt in the middle of f and places the cursor in it.
+func (p *Prompt) Draw(f *Frame) {
+	x, y, _, _ := modalBox(f, 80, 3, p.Title)
+	f.Text(x, y, p.Label+string(p.text), "")
+	f.Text(x, y+2, "Enter confirms, Esc cancels", "\x1b[2m")
+	f.Cursor = Cursor{Visible: true, X: x + DisplayWidth(p.Label+string(p.text[:p.cursor])), Y: y, Shape: CursorBar}
 }
 
-func (p *Prompt) render(title, promptLabel, text string, cursor int) {
-	if p.ov.Base != nil {
-		p.ov.Base()
+// Confirm is a yes/no question. The selection starts on No.
+type Confirm struct {
+	Question string
+	yes      bool
+}
+
+// Key handles a key. When done, yes tells whether the user said yes: y, or
+// Enter on Yes. n, Escape and Ctrl-C say no; Tab and the arrows switch.
+func (c *Confirm) Key(k Key) (done, yes bool) {
+	switch {
+	case k.Rune == 'y' || k.Rune == 'Y':
+		return true, true
+	case k.Rune == 'n' || k.Rune == 'N' || k.Name == KeyEscape || k.Mods&ModCtrl != 0 && k.Rune == 'c':
+		return true, false
+	case k.Name == KeyEnter:
+		return true, c.yes
+	case k.Name == KeyTab || k.Name == KeyLeft || k.Name == KeyRight:
+		c.yes = !c.yes
 	}
-	size := p.ov.Size()
-	width := size.Cols - 8
-	if width > 80 {
-		width = 80
+	return false, false
+}
+
+// Draw draws the question in the middle of f.
+func (c *Confirm) Draw(f *Frame) {
+	x, y, _, _ := modalBox(f, 80, 3, "Confirm")
+	f.Text(x, y, c.Question, "")
+	yes, no := "\x1b[7m", ""
+	if !c.yes {
+		yes, no = no, yes
 	}
-	if width < 32 {
-		width = 32
+	x = f.Text(x, y+2, " Yes ", yes)
+	f.Text(x+2, y+2, " No ", no)
+}
+
+// modalBox clears a bordered box of at most maxW columns, with rows inner
+// rows, in the middle of f, and titles it. It returns the inner area.
+func modalBox(f *Frame, maxW, rows int, title string) (x, y, w, h int) {
+	w = min(maxW, f.Cols-4)
+	h = min(rows, f.Rows-4)
+	x, y = (f.Cols-w)/2, (f.Rows-h)/2
+	f.Fill(x-2, y-1, w+4, h+2, Cell{})
+	for i := x - 1; i < x+w+1; i++ {
+		f.Set(i, y-1, Cell{Ch: "─"})
+		f.Set(i, y+h, Cell{Ch: "─"})
 	}
-	height := 5
-	top := (size.Rows - height) / 2
-	left := (size.Cols - width) / 2
-	if top < 1 {
-		top = 1
+	for j := y; j < y+h; j++ {
+		f.Set(x-2, j, Cell{Ch: "│"})
+		f.Set(x+w+1, j, Cell{Ch: "│"})
 	}
-	if left < 1 {
-		left = 1
+	f.Set(x-2, y-1, Cell{Ch: "╭"})
+	f.Set(x+w+1, y-1, Cell{Ch: "╮"})
+	f.Set(x-2, y+h, Cell{Ch: "╰"})
+	f.Set(x+w+1, y+h, Cell{Ch: "╯"})
+	if title != "" {
+		f.Text(x, y-1, " "+title+" ", "\x1b[1m")
 	}
-	DrawBox(p.ov.Out, top, left, width, height, title)
-	WriteClipped(p.ov.Out, top+2, left, width, "| "+promptLabel+text)
-	WriteClipped(p.ov.Out, top+3, left, width, "| Enter save, Esc cancel")
-	col := left + 2 + DisplayWidth(promptLabel+string([]rune(text)[:cursor]))
-	MoveTo(p.ov.Out, top+2, col)
+	return x, y, w, h
 }

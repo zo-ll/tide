@@ -1,180 +1,103 @@
 package tide
 
 import (
-	"errors"
 	"strings"
 	"testing"
 )
 
-// fakeInput is a byte source for widget tests: it hands out a scripted byte
-// sequence via Next, mimicking a terminal input stream.
-type fakeInput struct {
-	bytes []byte
-	i     int
-}
-
-func (f *fakeInput) Next() (byte, error) {
-	if f.i >= len(f.bytes) {
-		return 0, errEOF
+// keys turns a script into keys: runes are typed, and the names in braces,
+// such as {down}, are named keys.
+func keys(script string) []Key {
+	var out []Key
+	for script != "" {
+		if script[0] == '{' {
+			end := strings.IndexByte(script, '}')
+			out = append(out, Key{Name: script[1:end]})
+			script = script[end+1:]
+			continue
+		}
+		r := []rune(script)[0]
+		out = append(out, Key{Rune: r})
+		script = script[len(string(r)):]
 	}
-	b := f.bytes[f.i]
-	f.i++
-	return b, nil
+	return out
 }
 
-var errEOF = errors.New("end of scripted input")
-
-func newOverlay(next *fakeInput) Overlay {
-	return Overlay{
-		Out:  &strings.Builder{},
-		Size: func() Size { return Size{Rows: 24, Cols: 80} },
-		Base: func() {}, // no-op repaint
-		Next: next.Next,
+// run feeds keys to a widget until it is done, and fails if it never is.
+func run(t *testing.T, key func(Key) (bool, bool), script string) bool {
+	t.Helper()
+	for _, k := range keys(script) {
+		if done, ok := key(k); done {
+			return ok
+		}
 	}
+	t.Fatalf("still open after %q", script)
+	return false
 }
 
-func TestPickerSelectsFirstOnEnter(t *testing.T) {
-	in := &fakeInput{bytes: []byte{'\r'}}
-	sel, ok := NewPicker(newOverlay(in)).Open("pick", []string{"one", "two", "three"})
-	if !ok || sel != "one" {
-		t.Fatalf("sel = %q ok=%v", sel, ok)
-	}
-}
-
-func TestPickerArrowDownThenEnter(t *testing.T) {
-	// ESC [ B = down, then enter
-	in := &fakeInput{bytes: []byte{27, '[', 'B', '\r'}}
-	sel, ok := NewPicker(newOverlay(in)).Open("pick", []string{"one", "two", "three"})
-	if !ok || sel != "two" {
-		t.Fatalf("sel = %q ok=%v", sel, ok)
-	}
-}
-
-func TestPickerCancelOnEscape(t *testing.T) {
-	// bare ESC -> ReadEscape sees no '[' follow-up -> EscCancel -> cancel
-	in := &fakeInput{bytes: []byte{27, 'x'}}
-	sel, ok := NewPicker(newOverlay(in)).Open("pick", []string{"one", "two"})
-	if ok || sel != "" {
-		t.Fatalf("sel = %q ok=%v, want cancel", sel, ok)
+func TestPicker(t *testing.T) {
+	items := []string{"alpha", "beta", "gamma"}
+	for _, c := range []struct{ script, want string }{
+		{"{enter}", "alpha"},
+		{"{down}{down}{enter}", "gamma"},
+		{"{down}{down}{down}{up}{enter}", "beta"},
+		{"gam{enter}", "gamma"},
+		{"x{backspace}{down}{enter}", "beta"},
+		{"{escape}", ""},
+		{"zzz{enter}", ""},
+	} {
+		p := &Picker{Items: items}
+		if ok := run(t, p.Key, c.script); ok != (c.want != "") || ok && p.Choice() != c.want {
+			t.Errorf("%q: ok=%v choice=%q, want %q", c.script, ok, p.Choice(), c.want)
+		}
 	}
 }
 
-func TestPickerFilterThenEnter(t *testing.T) {
-	// type "th" filters to "three", enter selects it
-	in := &fakeInput{bytes: []byte("th\r")}
-	sel, ok := NewPicker(newOverlay(in)).Open("pick", []string{"one", "two", "three"})
-	if !ok || sel != "three" {
-		t.Fatalf("sel = %q ok=%v", sel, ok)
+func TestPrompt(t *testing.T) {
+	for _, c := range []struct {
+		initial, script, want string
+		ok                    bool
+	}{
+		{"", "hi{enter}", "hi", true},
+		{"old", "{enter}", "old", true},
+		{"abc", "{left}{backspace}{enter}", "ac", true},
+		{"bc", "{home}a{end}d{enter}", "abcd", true},
+		{"x", "y{escape}", "", false},
+	} {
+		p := NewPrompt("t", "> ", c.initial)
+		ok := run(t, p.Key, c.script)
+		if ok != c.ok || ok && p.Text() != c.want {
+			t.Errorf("%q+%q: ok=%v text=%q", c.initial, c.script, ok, p.Text())
+		}
 	}
 }
 
-func TestPickerEmptyReturnsFalse(t *testing.T) {
-	sel, ok := NewPicker(newOverlay(&fakeInput{})).Open("pick", nil)
-	if ok || sel != "" {
-		t.Fatalf("sel = %q ok=%v, want false", sel, ok)
+func TestConfirm(t *testing.T) {
+	for script, want := range map[string]bool{
+		"{enter}": false, "{tab}{enter}": true, "{right}{enter}": true,
+		"y": true, "n": false, "{tab}{escape}": false, "x{tab}{enter}": true,
+	} {
+		c := &Confirm{Question: "close?"}
+		if got := run(t, c.Key, script); got != want {
+			t.Errorf("%q: got %v, want %v", script, got, want)
+		}
 	}
 }
 
-func TestPickerBackspaceClearsFilter(t *testing.T) {
-	// type "o" (matches one,two), backspace, enter -> first of full list = one
-	in := &fakeInput{bytes: []byte{'o', 127, '\r'}}
-	sel, ok := NewPicker(newOverlay(in)).Open("pick", []string{"one", "two"})
-	if !ok || sel != "one" {
-		t.Fatalf("sel = %q ok=%v", sel, ok)
+func TestWidgetsDrawInTheMiddle(t *testing.T) {
+	f := NewFrame(40, 12)
+	p := NewPrompt("Rename", "name: ", "ab")
+	p.Draw(f)
+	row := ""
+	for x := 0; x < f.Cols; x++ {
+		row += f.At(x, f.Cursor.Y).Ch
 	}
-}
-
-func TestPromptReturnsTextOnEnter(t *testing.T) {
-	in := &fakeInput{bytes: []byte("hi\r")}
-	text, ok := NewPrompt(newOverlay(in)).Open("save", "name: ", "")
-	if !ok || text != "hi" {
-		t.Fatalf("text = %q ok=%v", text, ok)
+	if !strings.Contains(row, "│name: ab") || !f.Cursor.Visible || f.At(f.Cursor.X-1, f.Cursor.Y).Ch != "b" {
+		t.Fatalf("row %q, cursor %+v", row, f.Cursor)
 	}
-}
-
-func TestPromptInitialPrefilled(t *testing.T) {
-	in := &fakeInput{bytes: []byte{'\r'}}
-	text, ok := NewPrompt(newOverlay(in)).Open("save", "name: ", "default")
-	if !ok || text != "default" {
-		t.Fatalf("text = %q ok=%v", text, ok)
-	}
-}
-
-func TestPromptCancelOnEscape(t *testing.T) {
-	in := &fakeInput{bytes: []byte{27, 'x'}}
-	text, ok := NewPrompt(newOverlay(in)).Open("save", "name: ", "")
-	if ok || text != "" {
-		t.Fatalf("text = %q ok=%v, want cancel", text, ok)
-	}
-}
-
-func TestPromptBackspaceDeletes(t *testing.T) {
-	// type "abc", backspace, enter -> "ab"
-	in := &fakeInput{bytes: []byte{'a', 'b', 'c', 127, '\r'}}
-	text, ok := NewPrompt(newOverlay(in)).Open("save", "name: ", "")
-	if !ok || text != "ab" {
-		t.Fatalf("text = %q ok=%v", text, ok)
-	}
-}
-
-func TestPromptArrowLeftThenBackspace(t *testing.T) {
-	// type "abc", left, backspace -> deletes 'b' -> "ac"
-	in := &fakeInput{bytes: []byte{'a', 'b', 'c', 27, '[', 'D', 127, '\r'}}
-	text, ok := NewPrompt(newOverlay(in)).Open("save", "name: ", "")
-	if !ok || text != "ac" {
-		t.Fatalf("text = %q ok=%v", text, ok)
-	}
-}
-
-func TestConfirmDefaultsToNoOnEnter(t *testing.T) {
-	// bare Enter -> default selection (No) -> false
-	in := &fakeInput{bytes: []byte{'\r'}}
-	ok, err := newOverlay(in).Confirm("delete?")
-	if err != nil || ok {
-		t.Fatalf("ok = %v err = %v, want false/nil", ok, err)
-	}
-}
-
-func TestConfirmArrowToYesThenEnter(t *testing.T) {
-	// ESC [ C = right -> toggles to Yes, then Enter -> true
-	in := &fakeInput{bytes: []byte{27, '[', 'C', '\r'}}
-	ok, err := newOverlay(in).Confirm("delete?")
-	if err != nil || !ok {
-		t.Fatalf("ok = %v err = %v, want true/nil", ok, err)
-	}
-}
-
-func TestConfirmTabTogglesThenEnter(t *testing.T) {
-	// Tab toggles No->Yes, Enter -> true
-	in := &fakeInput{bytes: []byte{'\t', '\r'}}
-	ok, err := newOverlay(in).Confirm("delete?")
-	if err != nil || !ok {
-		t.Fatalf("ok = %v err = %v, want true/nil", ok, err)
-	}
-}
-
-func TestConfirmCancelOnEscape(t *testing.T) {
-	// bare ESC -> EscCancel -> false
-	in := &fakeInput{bytes: []byte{27, 'x'}}
-	ok, err := newOverlay(in).Confirm("delete?")
-	if err != nil || ok {
-		t.Fatalf("ok = %v err = %v, want false/nil", ok, err)
-	}
-}
-
-func TestConfirmEmptyPromptReturnsFalse(t *testing.T) {
-	ok, err := newOverlay(&fakeInput{}).Confirm("")
-	if err != nil || ok {
-		t.Fatalf("ok = %v err = %v, want false/nil", ok, err)
-	}
-}
-
-func TestConfirmPropagatesInputError(t *testing.T) {
-	// no bytes scripted -> Next returns errEOF -> (false, err)
-	ok, err := newOverlay(&fakeInput{}).Confirm("delete?")
-	if err == nil || ok {
-		t.Fatalf("ok = %v err = %v, want false/err", ok, err)
-	}
+	// A frame smaller than the box must not panic.
+	(&Picker{Title: "t", Items: []string{"a"}}).Draw(NewFrame(3, 2))
+	(&Confirm{Question: "q"}).Draw(NewFrame(0, 0))
 }
 
 func TestDrawBoxEmitsBorders(t *testing.T) {
