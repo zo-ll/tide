@@ -101,6 +101,31 @@ func TestDecodeMouse(t *testing.T) {
 	}
 }
 
+func TestDecodeMouseExtraButtonsAndHorizontalWheel(t *testing.T) {
+	evs := decodeAll(t, "\x1b[<128;4;2M\x1b[<129;4;2m\x1b[<160;5;2M\x1b[<66;1;1M\x1b[<67;1;1M\x1b[<35;2;2M")
+	if len(evs) != 6 {
+		t.Fatalf("got %d events", len(evs))
+	}
+	if m := evs[0].Mouse; m.Button != 8 || !m.Press || m.Wheel != 0 {
+		t.Errorf("button 8 press: %+v", m)
+	}
+	if m := evs[1].Mouse; m.Button != 9 || m.Press {
+		t.Errorf("button 9 release: %+v", m)
+	}
+	if m := evs[2].Mouse; m.Button != 8 || !m.Motion {
+		t.Errorf("button 8 drag: %+v", m)
+	}
+	if m := evs[3].Mouse; m.WheelX != -1 || m.Wheel != 0 {
+		t.Errorf("wheel left: %+v", m)
+	}
+	if m := evs[4].Mouse; m.WheelX != 1 || m.Wheel != 0 {
+		t.Errorf("wheel right: %+v", m)
+	}
+	if m := evs[5].Mouse; m.Button != 3 || !m.Motion {
+		t.Errorf("motion with no button: %+v", m)
+	}
+}
+
 func TestKeyText(t *testing.T) {
 	cases := []struct {
 		k    Key
