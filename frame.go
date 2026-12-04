@@ -67,10 +67,24 @@ func (f *Frame) At(x, y int) *Cell {
 }
 
 // Set writes one cell. Writes outside the frame are ignored.
+//
+// A wide character takes two cells. When a write replaces one of them, the
+// other one becomes blank, so no row has a half of a wide character left:
+// the terminal would draw the whole character and shift the rest of the
+// row.
 func (f *Frame) Set(x, y int, c Cell) {
-	if p := f.At(x, y); p != nil {
-		*p = c
+	p := f.At(x, y)
+	if p == nil {
+		return
 	}
+	if p.Cont {
+		if lead := f.At(x-1, y); lead != nil {
+			lead.Ch = ""
+		}
+	} else if next := f.At(x+1, y); next != nil && next.Cont {
+		*next = Cell{SGR: next.SGR}
+	}
+	*p = c
 }
 
 // Fill sets every cell of a rectangle to c.

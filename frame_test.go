@@ -106,3 +106,17 @@ func TestFrameBox(t *testing.T) {
 	}
 	NewFrame(2, 2).Box(1, 1, 1, 5, "") // too small, partly outside: no panic
 }
+
+// Writing over either half of a wide character blanks the other half, so
+// Flush writes rows of the right width.
+func TestFrameSetSplitsNoWideCharacter(t *testing.T) {
+	f := NewFrame(6, 1)
+	f.Text(0, 0, "界ab界", "")
+	f.Set(1, 0, Cell{Ch: "|"}) // the right half of the first 界
+	f.Set(4, 0, Cell{Ch: "|"}) // the left half of the second 界
+	var sb strings.Builder
+	f.Flush(&sb, nil)
+	if !strings.Contains(sb.String(), " |ab| ") {
+		t.Fatalf("got %q", sb.String())
+	}
+}
