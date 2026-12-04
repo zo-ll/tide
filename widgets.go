@@ -130,7 +130,7 @@ func (p *Prompt) Text() string { return string(p.text) }
 func (p *Prompt) Draw(f *Frame) {
 	x, y, _, _ := modalBox(f, 80, 3, p.Title)
 	f.Text(x, y, p.Label+string(p.text), "")
-	f.Text(x, y+2, "Enter confirms, Esc cancels", "\x1b[2m")
+	f.Text(x, y+2, "Enter confirms, Esc cancels", "")
 	f.Cursor = Cursor{Visible: true, X: x + DisplayWidth(p.Label+string(p.text[:p.cursor])), Y: y, Shape: CursorBar}
 }
 
@@ -168,27 +168,17 @@ func (c *Confirm) Draw(f *Frame) {
 	f.Text(x+2, y+2, " No ", no)
 }
 
-// modalBox clears a bordered box of at most maxW columns, with rows inner
-// rows, in the middle of f, and titles it. It returns the inner area.
+// modalBox clears a box with a border and a title in the middle of f, at
+// most maxW columns wide with rows inner rows. It returns the inner area,
+// which has one blank column on each side.
 func modalBox(f *Frame, maxW, rows int, title string) (x, y, w, h int) {
 	w = min(maxW, f.Cols-4)
 	h = min(rows, f.Rows-4)
 	x, y = (f.Cols-w)/2, (f.Rows-h)/2
 	f.Fill(x-2, y-1, w+4, h+2, Cell{})
-	for i := x - 1; i < x+w+1; i++ {
-		f.Set(i, y-1, Cell{Ch: "─"})
-		f.Set(i, y+h, Cell{Ch: "─"})
-	}
-	for j := y; j < y+h; j++ {
-		f.Set(x-2, j, Cell{Ch: "│"})
-		f.Set(x+w+1, j, Cell{Ch: "│"})
-	}
-	f.Set(x-2, y-1, Cell{Ch: "╭"})
-	f.Set(x+w+1, y-1, Cell{Ch: "╮"})
-	f.Set(x-2, y+h, Cell{Ch: "╰"})
-	f.Set(x+w+1, y+h, Cell{Ch: "╯"})
+	f.Box(x-2, y-1, w+4, h+2, "")
 	if title != "" {
-		f.Text(x, y-1, " "+title+" ", "\x1b[1m")
+		f.Text(x, y-1, " "+title+" ", "")
 	}
 	return x, y, w, h
 }
