@@ -82,6 +82,27 @@ func (f *Frame) Fill(x, y, w, h int, c Cell) {
 	}
 }
 
+// Box draws a single-line border on the edge of the rectangle at x, y with
+// outer size w, h, in style sgr. It leaves the inside as it is. A box
+// smaller than 2 by 2 draws nothing.
+func (f *Frame) Box(x, y, w, h int, sgr string) {
+	if w < 2 || h < 2 {
+		return
+	}
+	for i := x + 1; i < x+w-1; i++ {
+		f.Set(i, y, Cell{Ch: "─", SGR: sgr})
+		f.Set(i, y+h-1, Cell{Ch: "─", SGR: sgr})
+	}
+	for j := y + 1; j < y+h-1; j++ {
+		f.Set(x, j, Cell{Ch: "│", SGR: sgr})
+		f.Set(x+w-1, j, Cell{Ch: "│", SGR: sgr})
+	}
+	f.Set(x, y, Cell{Ch: "┌", SGR: sgr})
+	f.Set(x+w-1, y, Cell{Ch: "┐", SGR: sgr})
+	f.Set(x, y+h-1, Cell{Ch: "└", SGR: sgr})
+	f.Set(x+w-1, y+h-1, Cell{Ch: "┘", SGR: sgr})
+}
+
 // Text writes s from x, y in one style and returns the column after it. Wide
 // runes take two cells, combining marks join the cell before them, and text
 // past the right edge is cut off. A wide rune that would not fit is dropped,

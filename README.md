@@ -31,7 +31,7 @@ belong in the app; tide stays the small terminal surface underneath.
   sequence with a short timeout (`EscTimeout`)
 - **ReadEscape** / **EscapeKind** — the older blocking parser for cursor keys,
   page/home/end, and SGR mouse sequences
-- **Frame** — a full-screen cell grid (`Set`, `Fill`, width-aware `Text`) whose
+- **Frame** — a full-screen cell grid (`Set`, `Fill`, `Box`, width-aware `Text`) whose
   `Flush` writes only the rows that changed since the previous frame, then
   places the cursor as `Frame.Cursor` says (position and shape)
 - **Draw helpers** — `WriteClipped` (move + clear-line + display-width-clipped

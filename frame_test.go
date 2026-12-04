@@ -83,3 +83,26 @@ func TestFrameFlushPlacesCursor(t *testing.T) {
 		t.Fatalf("cursor outside the frame was shown: %q", outside.String())
 	}
 }
+
+func TestFrameBox(t *testing.T) {
+	f := NewFrame(5, 4)
+	f.Set(2, 1, Cell{Ch: "x"})
+	f.Box(0, 0, 4, 3, "")
+	var rows []string
+	for y := 0; y < f.Rows; y++ {
+		row := ""
+		for x := 0; x < f.Cols; x++ {
+			if c := f.At(x, y).Ch; c != "" {
+				row += c
+			} else {
+				row += "."
+			}
+		}
+		rows = append(rows, row)
+	}
+	want := []string{"┌──┐.", "│.x│.", "└──┘.", "....."}
+	if strings.Join(rows, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("got\n%s", strings.Join(rows, "\n"))
+	}
+	NewFrame(2, 2).Box(1, 1, 1, 5, "") // too small, partly outside: no panic
+}
