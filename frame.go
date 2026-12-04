@@ -18,12 +18,33 @@ type Cell struct {
 	Cont bool
 }
 
+// CursorShape is a cursor shape, as the DECSCUSR sequence numbers it.
+type CursorShape int
+
+const (
+	CursorDefault CursorShape = iota // the terminal's own setting
+	CursorBlinkingBlock
+	CursorBlock
+	CursorBlinkingUnderline
+	CursorUnderline
+	CursorBlinkingBar
+	CursorBar
+)
+
+// Cursor is where Flush leaves the terminal cursor, and how it looks.
+type Cursor struct {
+	Visible bool
+	X, Y    int
+	Shape   CursorShape
+}
+
 // Frame is a full-screen grid of cells that an app composes and then draws
 // with Flush. Keep the last flushed Frame and pass it to the next Flush, so
 // only changed rows are written.
 type Frame struct {
 	Cols, Rows int
 	Cells      []Cell // row-major, Rows*Cols
+	Cursor     Cursor // hidden unless Visible and inside the frame
 }
 
 // NewFrame returns a blank frame.
@@ -106,11 +127,12 @@ func (f *Frame) rowEqual(o *Frame, y int) bool {
 }
 
 // Flush writes the rows of f that differ from prev, or every row when prev
-// is nil or has another size. It moves the cursor and leaves the style reset,
-// but does not hide or place the cursor; wrap it in BeginSync and EndSync for
-// a tear-free update.
+// is nil or has another size, and leaves the style reset. It hides the
+// cursor while it draws, then shows it as f.Cursor says. Wrap it in
+// BeginSync and EndSync for a tear-free update.
 func (f *Frame) Flush(w io.Writer, prev *Frame) error {
 	var sb strings.Builder
+	sb.WriteString("\x1b[?25l")
 	for y := 0; y < f.Rows; y++ {
 		if f.rowEqual(prev, y) {
 			continue
@@ -136,6 +158,10 @@ func (f *Frame) Flush(w io.Writer, prev *Frame) error {
 			}
 		}
 		sb.WriteString("\x1b[0m")
+	}
+	if c := f.Cursor; c.Visible && f.At(c.X, c.Y) != nil {
+		sb.WriteString("\x1b[" + strconv.Itoa(c.Y+1) + ";" + strconv.Itoa(c.X+1) + "H")
+		sb.WriteString("\x1b[" + strconv.Itoa(int(c.Shape)) + " q\x1b[?25h")
 	}
 	_, err := io.WriteString(w, sb.String())
 	return err

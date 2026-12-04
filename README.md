@@ -32,7 +32,8 @@ belong in the app; tide stays the small terminal surface underneath.
 - **ReadEscape** / **EscapeKind** — the older blocking parser for cursor keys,
   page/home/end, and SGR mouse sequences, used by the modal widgets
 - **Frame** — a full-screen cell grid (`Set`, `Fill`, width-aware `Text`) whose
-  `Flush` writes only the rows that changed since the previous frame
+  `Flush` writes only the rows that changed since the previous frame, then
+  places the cursor as `Frame.Cursor` says (position and shape)
 - **Draw helpers** — `WriteClipped` (move + clear-line + display-width-clipped
   write), `DrawBox` (titled bordered modal frame), `WrapPlain` (paragraph-aware
   wrap), `HeaderLine` (two-column status/help row)
@@ -73,6 +74,7 @@ for {
     size := term.Size()
     f := tide.NewFrame(size.Cols, size.Rows)
     f.Text(0, 0, "hello", "\x1b[1m")
+    f.Cursor = tide.Cursor{Visible: true, X: 5, Y: 0, Shape: tide.CursorBar}
     tide.BeginSync(term.Out)
     f.Flush(term.Out, prev)
     tide.EndSync(term.Out)

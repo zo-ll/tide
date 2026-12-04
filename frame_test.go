@@ -62,3 +62,24 @@ func TestFrameFlushSkipsContinuation(t *testing.T) {
 		t.Fatalf("got %q", sb.String())
 	}
 }
+
+func TestFrameFlushPlacesCursor(t *testing.T) {
+	f := NewFrame(4, 2)
+	var hidden strings.Builder
+	f.Flush(&hidden, nil)
+	if !strings.HasPrefix(hidden.String(), "\x1b[?25l") || strings.Contains(hidden.String(), "\x1b[?25h") {
+		t.Fatalf("cursor not hidden: %q", hidden.String())
+	}
+	f.Cursor = Cursor{Visible: true, X: 3, Y: 1, Shape: CursorBar}
+	var shown strings.Builder
+	f.Flush(&shown, f) // no row changed: only the cursor is written
+	if got, want := shown.String(), "\x1b[?25l\x1b[2;4H\x1b[6 q\x1b[?25h"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	f.Cursor.X = 4 // outside the frame
+	var outside strings.Builder
+	f.Flush(&outside, f)
+	if strings.Contains(outside.String(), "\x1b[?25h") {
+		t.Fatalf("cursor outside the frame was shown: %q", outside.String())
+	}
+}
