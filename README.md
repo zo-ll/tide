@@ -17,7 +17,7 @@ belong in the app; tide stays the small terminal surface underneath.
 - **Terminal** — raw mode, alternate screen, SGR mouse enable/disable, kitty
   keyboard protocol (`EnableKittyKeys`, popped again by `Close`), cached
   size refreshed on `SIGWINCH` via `WatchResize`, cursor + style helpers
-  (`HideCursor`/`ShowCursor`/`MoveTo`/`ClearLine`/`Dim`/`Warn`/`Command`).
+  (`HideCursor`/`ShowCursor`/`MoveTo`/`ClearLine`/`SetClipboard`/`Dim`/`Warn`/`Command`).
   Terminal control uses direct `syscall` ioctls on Linux and an `stty`
   fallback elsewhere (build-tagged, no external deps)
 - **Style helpers** — synchronized (tear-free) output with `BeginSync`/`EndSync`,
