@@ -30,16 +30,17 @@ belong in the app; tide stays the small terminal surface underneath.
   xterm-modifier and kitty CSI u encodings, and tells a lone Escape from a
   sequence with a short timeout (`EscTimeout`)
 - **ReadEscape** / **EscapeKind** — the older blocking parser for cursor keys,
-  page/home/end, and SGR mouse sequences, used by the modal widgets
+  page/home/end, and SGR mouse sequences
 - **Frame** — a full-screen cell grid (`Set`, `Fill`, width-aware `Text`) whose
   `Flush` writes only the rows that changed since the previous frame, then
   places the cursor as `Frame.Cursor` says (position and shape)
 - **Draw helpers** — `WriteClipped` (move + clear-line + display-width-clipped
   write), `DrawBox` (titled bordered modal frame), `WrapPlain` (paragraph-aware
   wrap), `HeaderLine` (two-column status/help row)
-- **Widgets** — `Overlay` (the surface widgets draw on), `Picker` (searchable
-  scrollable list modal), `Prompt` (single-line text input modal), `Confirm`
-  (yes/no dialog), and `Spinner` (caller-driven braille progress indicator)
+- **Widgets** — `Picker` (searchable scrollable list), `Prompt` (one-line
+  text input) and `Confirm` (yes/no question): modals that take keys from
+  your event loop (`Key`) and draw over your frame (`Draw`); and `Spinner`
+  (caller-driven braille progress indicator)
 - **Viewport** — scrollback window with `Scroll` / `Bottom` / `Visible`
 - **Text engine** — `DisplayWidth` and `Wrap` honoring combining marks and
   East-Asian wide/fullwidth runes
@@ -81,10 +82,17 @@ for {
     prev = f
 }
 
-// modal:
-sel, ok := tide.NewPicker(tide.Overlay{
-    Out: term.Out, Size: term.Size, Base: renderBase, Next: in.Next,
-}).Open("choose", items)
+// modal: keep it while it is open
+picker := &tide.Picker{Title: "choose", Items: items}
+// on each key event:
+if done, ok := picker.Key(ev.Key); done {
+    if ok {
+        use(picker.Choice())
+    }
+    picker = nil
+}
+// when drawing, after your own content:
+picker.Draw(f)
 ```
 
 ## Scope
@@ -92,13 +100,13 @@ sel, ok := tide.NewPicker(tide.Overlay{
 tide is deliberately not:
 - a reactive/component framework
 - a line editor (the old blocking `Editor` was removed; async apps build their
-  own input handling on `Input` + `ReadEscape`)
+  own input handling on `Input.Events`)
 - an app scaffold — there is no `App.Run`; your loop owns control flow
 
 ## Status
 
-Small, stable core. One real consumer: [`oi`](https://github.com/zo-ll/oi).
-`Picker`/`Prompt`/`Confirm` are covered by a scripted byte-source test harness.
+Small, stable core. One real consumer: [`trex`](https://github.com/zo-ll/trex).
+`Picker`/`Prompt`/`Confirm` are covered by scripted key tests.
 
 ## License
 

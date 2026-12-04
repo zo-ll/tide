@@ -3,11 +3,11 @@
 // It provides Terminal (raw/alt/mouse mode, size cache + SIGWINCH),
 // Input (channel-based byte reader), ReadEscape/EscapeKind (arrow + SGR
 // mouse parsing), draw helpers (WriteClipped, DrawBox, WrapPlain,
-// HeaderLine), widgets (Overlay, Picker, Prompt), and Viewport (scroll
-// window with clamping).
+// HeaderLine), Frame, widgets (Picker, Prompt, Confirm), and Viewport
+// (scroll window with clamping).
 //
 // tide is not a framework, not a line editor, and has no app scaffold.
-// Its only consumer is oi.
+// Its only consumer is trex.
 package tide
 
 import (

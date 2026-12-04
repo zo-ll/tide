@@ -3,8 +3,8 @@ package tide
 // This file holds the text measurement and wrapping engine shared by the
 // terminal toolkit (DisplayWidth, Wrap) and the widget renderers. It is the
 // only surviving logic from tide's original line-editor implementation; the
-// Editor itself was removed in favor of the async Overlay/Input/Picker
-// surface. The termios/ioctl helpers it once carried now live in the
+// Editor itself was removed in favor of the async Input and the
+// event-driven widgets. The termios/ioctl helpers it once carried now live in the
 // build-tagged text_linux.go / text_other.go files.
 
 func dim(text string) string {
