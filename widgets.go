@@ -13,6 +13,9 @@ type Picker struct {
 	Items []string
 	query string
 	idx   int
+	// hidden: the last Draw had no room for an item, so Enter picks
+	// nothing rather than an item the user cannot see.
+	hidden bool
 }
 
 // Key handles a key. When done, ok tells whether the user picked an item;
@@ -21,6 +24,9 @@ func (p *Picker) Key(k Key) (done, ok bool) {
 	shown := p.filtered()
 	switch {
 	case k.Name == KeyEnter:
+		if p.hidden {
+			return false, false
+		}
 		return true, len(shown) > 0
 	case k.Name == KeyEscape || k.Mods&ModCtrl != 0 && k.Rune == 'c':
 		return true, false
@@ -67,16 +73,25 @@ func (p *Picker) Draw(f *Frame) {
 	shown := p.filtered()
 	x, y, w, h := modalBox(f, 92, max(len(shown), 1)+2, p.Title)
 	f.Text(x, y, fit("search: "+p.query, w), "")
-	rows := h - 2
+	gap := 2 // a blank row under the search field, when there is room
+	if h < 3 {
+		gap = 1
+	}
+	rows := h - gap
+	p.hidden = rows < 1
+	if p.hidden {
+		f.Text(x, y, fit("terminal too small", w), "")
+		return
+	}
 	start := max(0, p.idx-rows+1)
 	for i := 0; i < rows && start+i < len(shown); i++ {
 		marker, sgr := "  ", ""
 		if start+i == p.idx {
 			marker, sgr = "> ", "\x1b[7m"
 		}
-		end := f.Text(x, y+2+i, fit(marker+shown[start+i], w), sgr)
+		end := f.Text(x, y+gap+i, fit(marker+shown[start+i], w), sgr)
 		for ; end < x+w && sgr != ""; end++ {
-			f.Set(end, y+2+i, Cell{SGR: sgr})
+			f.Set(end, y+gap+i, Cell{SGR: sgr})
 		}
 	}
 }

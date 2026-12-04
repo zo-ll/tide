@@ -199,3 +199,20 @@ func TestWidgetTextStaysInsideTheBox(t *testing.T) {
 		}
 	}
 }
+
+// In a short terminal the picker shows what it can, and Enter never picks
+// an item that is not on the screen.
+func TestPickerInAShortTerminal(t *testing.T) {
+	p := &Picker{Items: []string{"one", "two"}}
+	p.Draw(NewFrame(40, 6)) // two inner rows: the search field and one item
+	p.Key(Key{Name: KeyDown})
+	p.Draw(NewFrame(40, 6))
+	if done, ok := p.Key(Key{Name: KeyEnter}); !done || !ok || p.Choice() != "two" {
+		t.Fatal("the shown item was not picked")
+	}
+	q := &Picker{Items: []string{"one"}}
+	q.Draw(NewFrame(40, 5)) // one inner row: no room for an item
+	if done, _ := q.Key(Key{Name: KeyEnter}); done {
+		t.Fatal("Enter picked an item that was not shown")
+	}
+}
