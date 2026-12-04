@@ -66,7 +66,7 @@ func (p *Picker) filtered() []string {
 func (p *Picker) Draw(f *Frame) {
 	shown := p.filtered()
 	x, y, w, h := modalBox(f, 92, max(len(shown), 1)+2, p.Title)
-	f.Text(x, y, "search: "+p.query, "")
+	f.Text(x, y, fit("search: "+p.query, w), "")
 	rows := h - 2
 	start := max(0, p.idx-rows+1)
 	for i := 0; i < rows && start+i < len(shown); i++ {
@@ -74,7 +74,7 @@ func (p *Picker) Draw(f *Frame) {
 		if start+i == p.idx {
 			marker, sgr = "> ", "\x1b[7m"
 		}
-		end := f.Text(x, y+2+i, marker+shown[start+i], sgr)
+		end := f.Text(x, y+2+i, fit(marker+shown[start+i], w), sgr)
 		for ; end < x+w && sgr != ""; end++ {
 			f.Set(end, y+2+i, Cell{SGR: sgr})
 		}
@@ -126,12 +126,21 @@ func (p *Prompt) Key(k Key) (done, ok bool) {
 // Text returns the text typed so far.
 func (p *Prompt) Text() string { return string(p.text) }
 
-// Draw draws the prompt in the middle of f and places the cursor in it.
+// Draw draws the prompt in the middle of f and places the cursor in it. A
+// text wider than the field scrolls, so the cursor stays in view.
 func (p *Prompt) Draw(f *Frame) {
-	x, y, _, _ := modalBox(f, 80, 3, p.Title)
-	f.Text(x, y, p.Label+string(p.text), "")
-	f.Text(x, y+2, "Enter confirms, Esc cancels", "")
-	f.Cursor = Cursor{Visible: true, X: x + DisplayWidth(p.Label+string(p.text[:p.cursor])), Y: y, Shape: CursorBar}
+	x, y, w, _ := modalBox(f, 80, 3, p.Title)
+	field := w - DisplayWidth(p.Label) - 1 // the cursor may sit after the text
+	start := 0
+	for start < p.cursor && DisplayWidth(string(p.text[start:p.cursor])) > field {
+		start++
+	}
+	tx := f.Text(x, y, fit(p.Label, w), "")
+	f.Text(tx, y, fit(string(p.text[start:]), max(field, 0)), "")
+	f.Text(x, y+2, fit("Enter confirms, Esc cancels", w), "")
+	if field > 0 {
+		f.Cursor = Cursor{Visible: true, X: tx + DisplayWidth(string(p.text[start:p.cursor])), Y: y, Shape: CursorBar}
+	}
 }
 
 // Confirm is a yes/no question. The selection starts on No.
@@ -142,11 +151,12 @@ type Confirm struct {
 
 // Key handles a key. When done, yes tells whether the user said yes: y, or
 // Enter on Yes. n, Escape and Ctrl-C say no; Tab and the arrows switch.
+// y and n count only as typed text, so Ctrl+Y does not say yes.
 func (c *Confirm) Key(k Key) (done, yes bool) {
-	switch {
-	case k.Rune == 'y' || k.Rune == 'Y':
+	switch t := k.Text(); {
+	case t == "y" || t == "Y":
 		return true, true
-	case k.Rune == 'n' || k.Rune == 'N' || k.Name == KeyEscape || k.Mods&ModCtrl != 0 && k.Rune == 'c':
+	case t == "n" || t == "N" || k.Name == KeyEscape || k.Mods&ModCtrl != 0 && k.Rune == 'c':
 		return true, false
 	case k.Name == KeyEnter:
 		return true, c.yes
@@ -158,8 +168,8 @@ func (c *Confirm) Key(k Key) (done, yes bool) {
 
 // Draw draws the question in the middle of f.
 func (c *Confirm) Draw(f *Frame) {
-	x, y, _, _ := modalBox(f, 80, 3, "Confirm")
-	f.Text(x, y, c.Question, "")
+	x, y, w, _ := modalBox(f, 80, 3, "Confirm")
+	f.Text(x, y, fit(c.Question, w), "")
 	yes, no := "\x1b[7m", ""
 	if !c.yes {
 		yes, no = no, yes
@@ -181,4 +191,13 @@ func modalBox(f *Frame, maxW, rows int, title string) (x, y, w, h int) {
 		f.Text(x, y-1, " "+title+" ", "")
 	}
 	return x, y, w, h
+}
+
+// fit cuts s to at most w display columns.
+func fit(s string, w int) string {
+	r := []rune(s)
+	for len(r) > 0 && DisplayWidth(string(r)) > w {
+		r = r[:len(r)-1]
+	}
+	return string(r)
 }

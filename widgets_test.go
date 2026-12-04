@@ -159,3 +159,43 @@ func TestHeaderLineDropsRightWhenNoRoom(t *testing.T) {
 		t.Fatalf("right should not render when no room: %q", got)
 	}
 }
+
+func TestConfirmIgnoresCtrlY(t *testing.T) {
+	c := &Confirm{Question: "destroy?"}
+	if done, _ := c.Key(Key{Rune: 'y', Mods: ModCtrl}); done {
+		t.Fatal("Ctrl+Y answered the question")
+	}
+	if done, yes := c.Key(Key{Name: KeyEnter}); !done || yes {
+		t.Fatal("the selection left No")
+	}
+}
+
+// A text wider than the field scrolls inside the box, with the cursor in
+// view, and no widget writes over its right border.
+func TestWidgetTextStaysInsideTheBox(t *testing.T) {
+	long := strings.Repeat("abcdefghij", 10)
+	for _, w := range []interface{ Draw(*Frame) }{
+		NewPrompt("Rename", "name: ", long),
+		&Picker{Title: "t", Items: []string{long}},
+		&Confirm{Question: long},
+	} {
+		f := NewFrame(30, 12)
+		w.Draw(f)
+		for y := 0; y < f.Rows; y++ {
+			// The box is 30 wide: 28 is its blank margin, 29 its border.
+			if c := f.At(28, y).Ch; c != "" && c != "─" {
+				t.Fatalf("%T: %q in the margin, row %d", w, c, y)
+			}
+		}
+		if p, ok := w.(*Prompt); ok {
+			if !f.Cursor.Visible || f.Cursor.X > 28 || f.At(f.Cursor.X-1, f.Cursor.Y).Ch != "j" {
+				t.Fatalf("cursor %+v not after the last typed rune", f.Cursor)
+			}
+			p.Key(Key{Name: KeyBackspace})
+			p.Draw(f)
+			if f.At(f.Cursor.X-1, f.Cursor.Y).Ch != "i" {
+				t.Fatal("the edit is not in view")
+			}
+		}
+	}
+}
