@@ -57,6 +57,11 @@ func (in *Input) Next() (byte, error) {
 	return b, nil
 }
 
+// C returns the channel that Next reads from, for callers that select on
+// input together with other channels or need a timeout. It closes when the
+// read fails. Use C, Next or Events on one Input, not more than one.
+func (in *Input) C() <-chan byte { return in.ch }
+
 // Err returns the last read error, if any.
 func (in *Input) Err() error { return in.err }
 

@@ -14,7 +14,8 @@ belong in the app; tide stays the small terminal surface underneath.
 
 ## What it provides
 
-- **Terminal** — raw mode, alternate screen, SGR mouse enable/disable, cached
+- **Terminal** — raw mode, alternate screen, SGR mouse enable/disable, kitty
+  keyboard protocol (`EnableKittyKeys`, popped again by `Close`), cached
   size refreshed on `SIGWINCH` via `WatchResize`, cursor + style helpers
   (`HideCursor`/`ShowCursor`/`MoveTo`/`ClearLine`/`Dim`/`Warn`/`Command`).
   Terminal control uses direct `syscall` ioctls on Linux and an `stty`
@@ -23,9 +24,15 @@ belong in the app; tide stays the small terminal surface underneath.
   8-color `SetFg`/`SetBg`/`ResetAttr`, and OSC-8 `Hyperlink` for clickable links
 - **Input** — goroutine + channel byte reader for async loops that select on
   input alongside other event sources (the channel-friendly counterpart to a
-  blocking `f.Read`)
-- **ReadEscape** / **EscapeKind** — normalized parser for cursor keys,
-  page/home/end, and SGR mouse sequences (wheel mapped to scroll-up/down)
+  blocking `f.Read`). `C()` exposes the channel.
+- **Events** / **Decode** — full key decoder: `Key` (named keys, text runes,
+  `Mods`), `Mouse` (SGR, wheel, drag), and bracketed `Paste`. Reads legacy,
+  xterm-modifier and kitty CSI u encodings, and tells a lone Escape from a
+  sequence with a short timeout (`EscTimeout`)
+- **ReadEscape** / **EscapeKind** — the older blocking parser for cursor keys,
+  page/home/end, and SGR mouse sequences, used by the modal widgets
+- **Frame** — a full-screen cell grid (`Set`, `Fill`, width-aware `Text`) whose
+  `Flush` writes only the rows that changed since the previous frame
 - **Draw helpers** — `WriteClipped` (move + clear-line + display-width-clipped
   write), `DrawBox` (titled bordered modal frame), `WrapPlain` (paragraph-aware
   wrap), `HeaderLine` (two-column status/help row)
@@ -49,17 +56,27 @@ term, _ := tide.Open(in, out)
 term.EnterRaw()
 term.EnterAltScreen()
 term.EnableMouse()
+term.EnableKittyKeys(tide.KittyDisambiguate)
 defer term.Close()
 defer term.WatchResize(redraw)()
 
 in := tide.NewInput(term.In)
+events := in.Events()
+var prev *tide.Frame
 for {
     select {
     case <-resize:
-        render(term)
-    case b := <-inBytes(in):
-        // dispatch bytes; on ESC use tide.ReadEscape(in.Next)
+        prev = nil // full redraw
+    case ev := <-events:
+        // ev.Kind is EventKey, EventPaste or EventMouse
     }
+    size := term.Size()
+    f := tide.NewFrame(size.Cols, size.Rows)
+    f.Text(0, 0, "hello", "\x1b[1m")
+    tide.BeginSync(term.Out)
+    f.Flush(term.Out, prev)
+    tide.EndSync(term.Out)
+    prev = f
 }
 
 // modal:

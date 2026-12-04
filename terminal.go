@@ -30,6 +30,7 @@ type Terminal struct {
 	raw       bool
 	alt       bool
 	mouse     bool
+	kitty     bool
 	altScroll bool
 	size      Size
 	hasSize   bool
@@ -61,6 +62,11 @@ func IsTerminal(f *os.File) bool {
 
 func (t *Terminal) Close() error {
 	var err error
+	if t.kitty {
+		if e := t.DisableKittyKeys(); err == nil && e != nil {
+			err = e
+		}
+	}
 	if t.mouse {
 		if e := t.DisableMouse(); err == nil && e != nil {
 			err = e
@@ -175,6 +181,43 @@ func (t *Terminal) DisableMouse() error {
 // EnableAltScroll asks terminals to translate wheel movement in the alternate
 // screen into cursor-key events. Unlike full mouse tracking, it preserves the
 // terminal's native click-and-drag text selection behavior.
+// Kitty keyboard protocol flags for EnableKittyKeys.
+const (
+	// KittyDisambiguate makes ESC, alt+key and ctrl+key arrive as CSI u
+	// sequences, so a lone Escape no longer looks like the start of one.
+	KittyDisambiguate = 1
+	// KittyReportEvents adds key repeat and release events.
+	KittyReportEvents = 2
+	// KittyReportAlternates adds the shifted and base-layout keys.
+	KittyReportAlternates = 4
+	// KittyReportAll sends every key as an escape code, text keys too.
+	KittyReportAll = 8
+	// KittyReportText adds the text a key types to its escape code.
+	KittyReportText = 16
+)
+
+// EnableKittyKeys pushes the kitty keyboard protocol flags onto the
+// terminal's stack. Terminals without the protocol ignore it, and Decode
+// reads both encodings. Close pops the flags again.
+func (t *Terminal) EnableKittyKeys(flags int) error {
+	if t.kitty {
+		return nil
+	}
+	_, err := fmt.Fprintf(t.Out, "\x1b[>%du", flags)
+	t.kitty = err == nil
+	return err
+}
+
+// DisableKittyKeys pops the flags that EnableKittyKeys pushed.
+func (t *Terminal) DisableKittyKeys() error {
+	if !t.kitty {
+		return nil
+	}
+	t.kitty = false
+	_, err := io.WriteString(t.Out, "\x1b[<u")
+	return err
+}
+
 func (t *Terminal) EnableAltScroll() error {
 	if t.altScroll {
 		return nil
