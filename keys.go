@@ -119,11 +119,14 @@ func (k Key) String() string {
 
 // Mouse is one SGR mouse report.
 type Mouse struct {
-	Button int // 0 left, 1 middle, 2 right
+	// Button is 0 left, 1 middle, 2 right, or 8 to 11 for the extra
+	// buttons (such as back and forward). Motion with no button held is 3.
+	Button int
 	X, Y   int // 0-based cell
 	Press  bool
 	Motion bool
-	Wheel  int // -1 up, +1 down, 0 for a button
+	Wheel  int // vertical wheel: -1 up, +1 down; 0 for anything else
+	WheelX int // horizontal wheel: -1 left, +1 right; 0 for anything else
 	Mods   Mods
 }
 
@@ -401,7 +404,7 @@ func (d *decoder) mouse(body string, press bool) {
 	btn, _ := strconv.Atoi(p[0])
 	x, _ := strconv.Atoi(p[1])
 	y, _ := strconv.Atoi(p[2])
-	ev := Mouse{Button: btn & 3, X: x - 1, Y: y - 1, Press: press, Motion: btn&32 != 0}
+	ev := Mouse{X: x - 1, Y: y - 1, Press: press, Motion: btn&32 != 0}
 	if btn&4 != 0 {
 		ev.Mods |= ModShift
 	}
@@ -411,12 +414,25 @@ func (d *decoder) mouse(body string, press bool) {
 	if btn&16 != 0 {
 		ev.Mods |= ModCtrl
 	}
-	if btn&64 != 0 {
-		ev.Wheel = -1
-		if btn&1 != 0 {
+	// Bits 0-1 pick the button within a group: bit 6 selects the wheel
+	// group (up, down, left, right), bit 7 the extra buttons 8 to 11.
+	low := btn & 3
+	switch {
+	case btn&128 != 0:
+		ev.Button = 8 + low
+	case btn&64 != 0:
+		switch low {
+		case 0:
+			ev.Wheel = -1
+		case 1:
 			ev.Wheel = 1
+		case 2:
+			ev.WheelX = -1
+		case 3:
+			ev.WheelX = 1
 		}
-		ev.Button = 0
+	default:
+		ev.Button = low
 	}
 	d.out <- Event{Kind: EventMouse, Mouse: ev}
 }
