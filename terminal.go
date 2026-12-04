@@ -31,6 +31,7 @@ type Terminal struct {
 	alt       bool
 	mouse     bool
 	kitty     bool
+	drag      bool
 	altScroll bool
 	size      Size
 	hasSize   bool
@@ -174,7 +175,27 @@ func (t *Terminal) DisableMouse() error {
 		return nil
 	}
 	t.mouse = false
-	_, err := io.WriteString(t.Out, "\x1b[?1000l\x1b[?1006l")
+	seq := "\x1b[?1000l\x1b[?1006l"
+	if t.drag {
+		seq = "\x1b[?1002l" + seq
+		t.drag = false
+	}
+	_, err := io.WriteString(t.Out, seq)
+	return err
+}
+
+// EnableMouseDrag adds motion reports while a button is held (mode 1002),
+// so an app sees drags, such as a text selection. It enables the mouse
+// first if needed. DisableMouse and Close turn both off.
+func (t *Terminal) EnableMouseDrag() error {
+	if err := t.EnableMouse(); err != nil {
+		return err
+	}
+	if t.drag {
+		return nil
+	}
+	_, err := io.WriteString(t.Out, "\x1b[?1002h")
+	t.drag = err == nil
 	return err
 }
 
