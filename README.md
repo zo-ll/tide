@@ -29,8 +29,9 @@ belong in the app; tide stays the small terminal surface underneath.
   `Mods`), `Mouse` (SGR, wheel, drag), and bracketed `Paste`. Reads legacy,
   xterm-modifier and kitty CSI u encodings, and tells a lone Escape from a
   sequence with a short timeout (`EscTimeout`)
-- **ReadEscape** / **EscapeKind** — the older blocking parser for cursor keys,
-  page/home/end, and SGR mouse sequences
+- **ReadEscape** / **EscapeKind** — deprecated. Use `Input.Events` or
+  `Decode`. `ReadEscape` blocks after a lone Escape until the next key
+  arrives, and it does not decode most keys
 - **Frame** — a full-screen cell grid (`Set`, `Fill`, `Box`, width-aware `Text`) whose
   `Flush` writes only the rows that changed since the previous frame, then
   places the cursor as `Frame.Cursor` says (position and shape)

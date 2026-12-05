@@ -1,7 +1,6 @@
 // Package tide — async terminal input. Input is a channel-based byte
-// reader for use in select-style event loops. ReadEscape normalises
-// escape sequences (arrows, home/end, page keys, SGR mouse) into a typed
-// EscapeKind so callers don't need to parse raw bytes.
+// reader for use in select-style event loops. Input.Events decodes its
+// bytes into key, mouse and paste events.
 package tide
 
 import (
@@ -72,8 +71,13 @@ func (in *Input) Stop() {
 }
 
 // EscapeKind is the normalized name of a terminal escape/mouse sequence.
+//
+// Deprecated: Use Input.Events or Decode, which return Key and Mouse events.
 type EscapeKind string
 
+// The kinds that ReadEscape returns.
+//
+// Deprecated: Use Input.Events or Decode, which return Key and Mouse events.
 const (
 	EscUp       EscapeKind = "up"
 	EscDown     EscapeKind = "down"
@@ -95,6 +99,11 @@ const (
 // kind and, for mouse sequences, the raw text. For a plain ESC with no
 // bracketed follow-up it returns EscCancel so callers can treat it as a
 // cancel/drain signal.
+//
+// Deprecated: ReadEscape blocks after a lone Escape until the next key
+// arrives, and it reports most keys as EscCancel. Use Input.Events or
+// Decode: they time out a lone Escape (EscTimeout) and decode all keys,
+// including kitty CSI u.
 func ReadEscape(next func() (byte, error)) (EscapeKind, string, error) {
 	first, err := next()
 	if err != nil {

@@ -1,8 +1,8 @@
 // Package tide is a minimal async terminal toolkit for fullscreen TUI apps.
 //
 // It provides Terminal (raw/alt/mouse mode, size cache + SIGWINCH),
-// Input (channel-based byte reader), ReadEscape/EscapeKind (arrow + SGR
-// mouse parsing), draw helpers (WriteClipped, DrawBox, WrapPlain,
+// Input (channel-based byte reader), Events/Decode (key, mouse and paste
+// events), draw helpers (WriteClipped, DrawBox, WrapPlain,
 // HeaderLine), Frame, widgets (Picker, Prompt, Confirm), and Viewport
 // (scroll window with clamping).
 //
