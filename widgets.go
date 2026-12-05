@@ -125,6 +125,9 @@ func (p *Prompt) Key(k Key) (done, ok bool) {
 		p.cursor = 0
 	case k.Name == KeyEnd || k.Mods&ModCtrl != 0 && k.Rune == 'e':
 		p.cursor = len(p.text)
+	case k.Mods&ModCtrl != 0 && k.Rune == 'u':
+		p.text = p.text[p.cursor:]
+		p.cursor = 0
 	case k.Name == KeyBackspace:
 		if p.cursor > 0 {
 			p.text = append(p.text[:p.cursor-1], p.text[p.cursor:]...)

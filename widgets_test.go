@@ -5,14 +5,18 @@ import (
 	"testing"
 )
 
-// keys turns a script into keys: runes are typed, and the names in braces,
-// such as {down}, are named keys.
+// keys turns a script into keys: runes are typed, the names in braces,
+// such as {down}, are named keys, and {^u} is Ctrl+U.
 func keys(script string) []Key {
 	var out []Key
 	for script != "" {
 		if script[0] == '{' {
 			end := strings.IndexByte(script, '}')
-			out = append(out, Key{Name: script[1:end]})
+			if name := script[1:end]; name[0] == '^' {
+				out = append(out, Key{Rune: rune(name[1]), Mods: ModCtrl})
+			} else {
+				out = append(out, Key{Name: name})
+			}
 			script = script[end+1:]
 			continue
 		}
@@ -63,6 +67,9 @@ func TestPrompt(t *testing.T) {
 		{"abc", "{left}{backspace}{enter}", "ac", true},
 		{"bc", "{home}a{end}d{enter}", "abcd", true},
 		{"x", "y{escape}", "", false},
+		{"old", "{^u}new{enter}", "new", true},
+		{"abcd", "{left}{left}{^u}{enter}", "cd", true},
+		{"one", "{home}{^u}{enter}", "one", true},
 	} {
 		p := NewPrompt("t", "> ", c.initial)
 		ok := run(t, p.Key, c.script)
