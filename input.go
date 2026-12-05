@@ -102,8 +102,8 @@ const (
 //
 // Deprecated: ReadEscape blocks after a lone Escape until the next key
 // arrives, and it reports most keys as EscCancel. Use Input.Events or
-// Decode: they time out a lone Escape (EscTimeout) and decode all keys,
-// including kitty CSI u.
+// Decode: they time out a lone Escape (EscTimeout), and they support kitty
+// CSI u key sequences.
 func ReadEscape(next func() (byte, error)) (EscapeKind, string, error) {
 	first, err := next()
 	if err != nil {

@@ -25,7 +25,7 @@ belong in the app; tide stays the small terminal surface underneath.
 - **Input** — goroutine + channel byte reader for async loops that select on
   input alongside other event sources (the channel-friendly counterpart to a
   blocking `f.Read`). `C()` exposes the channel.
-- **Events** / **Decode** — full key decoder: `Key` (named keys, text runes,
+- **Events** / **Decode** — key decoder: `Key` (named keys, text runes,
   `Mods`), `Mouse` (SGR, wheel, drag), and bracketed `Paste`. Reads legacy,
   xterm-modifier and kitty CSI u encodings, and tells a lone Escape from a
   sequence with a short timeout (`EscTimeout`)
