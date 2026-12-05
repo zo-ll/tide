@@ -1,6 +1,9 @@
 package tide
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
 
 // The modal widgets do not block and do not read input. The host app keeps
 // a widget while it is open, gives it each key from its own event loop with
@@ -110,7 +113,8 @@ func NewPrompt(title, label, initial string) *Prompt {
 }
 
 // Key handles a key. When done, ok tells whether the user confirmed; Text
-// returns the text.
+// returns the text. As in readline, Ctrl+U deletes the text before the
+// cursor and Ctrl+W deletes the word before the cursor.
 func (p *Prompt) Key(k Key) (done, ok bool) {
 	switch {
 	case k.Name == KeyEnter:
@@ -128,6 +132,16 @@ func (p *Prompt) Key(k Key) (done, ok bool) {
 	case k.Mods&ModCtrl != 0 && k.Rune == 'u':
 		p.text = p.text[p.cursor:]
 		p.cursor = 0
+	case k.Mods&ModCtrl != 0 && k.Rune == 'w':
+		i := p.cursor
+		for i > 0 && unicode.IsSpace(p.text[i-1]) {
+			i--
+		}
+		for i > 0 && !unicode.IsSpace(p.text[i-1]) {
+			i--
+		}
+		p.text = append(p.text[:i], p.text[p.cursor:]...)
+		p.cursor = i
 	case k.Name == KeyBackspace:
 		if p.cursor > 0 {
 			p.text = append(p.text[:p.cursor-1], p.text[p.cursor:]...)

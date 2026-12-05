@@ -69,7 +69,9 @@ func TestPrompt(t *testing.T) {
 		{"x", "y{escape}", "", false},
 		{"old", "{^u}new{enter}", "new", true},
 		{"abcd", "{left}{left}{^u}{enter}", "cd", true},
-		{"one", "{home}{^u}{enter}", "one", true},
+		{"one two  ", "{^w}{enter}", "one ", true},
+		{"one two", "{left}{left}{^w}{enter}", "one wo", true},
+		{"one", "{home}{^w}{^u}{enter}", "one", true},
 	} {
 		p := NewPrompt("t", "> ", c.initial)
 		ok := run(t, p.Key, c.script)
