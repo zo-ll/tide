@@ -129,10 +129,10 @@ func (p *Prompt) Key(k Key) (done, ok bool) {
 		p.cursor = 0
 	case k.Name == KeyEnd || k.Mods&ModCtrl != 0 && k.Rune == 'e':
 		p.cursor = len(p.text)
-	case k.Mods&ModCtrl != 0 && k.Rune == 'u':
+	case k.Mods == ModCtrl && k.Rune == 'u':
 		p.text = p.text[p.cursor:]
 		p.cursor = 0
-	case k.Mods&ModCtrl != 0 && k.Rune == 'w':
+	case k.Mods == ModCtrl && k.Rune == 'w':
 		i := p.cursor
 		for i > 0 && unicode.IsSpace(p.text[i-1]) {
 			i--

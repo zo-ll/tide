@@ -81,6 +81,16 @@ func TestPrompt(t *testing.T) {
 	}
 }
 
+func TestPromptIgnoresCtrlAltEdits(t *testing.T) {
+	p := NewPrompt("t", "", "ab cd")
+	for _, r := range "uw" {
+		p.Key(Key{Rune: r, Mods: ModCtrl | ModAlt})
+	}
+	if p.Text() != "ab cd" {
+		t.Fatalf("text %q", p.Text())
+	}
+}
+
 func TestConfirm(t *testing.T) {
 	for script, want := range map[string]bool{
 		"{enter}": false, "{tab}{enter}": true, "{right}{enter}": true,
