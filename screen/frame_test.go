@@ -1,6 +1,7 @@
 package screen
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -118,5 +119,32 @@ func TestFrameSetSplitsNoWideCharacter(t *testing.T) {
 	f.Flush(&sb, nil)
 	if !strings.Contains(sb.String(), " |ab| ") {
 		t.Fatalf("got %q", sb.String())
+	}
+}
+
+func TestFrameFlushLinks(t *testing.T) {
+	f := NewFrame(5, 2)
+	link := func(x, y int, ch, uri string) { f.Set(x, y, Cell{Ch: ch, Link: uri}) }
+	link(1, 0, "a", "https://x.org/1")
+	link(2, 0, "b", "https://x.org/1")
+	link(3, 0, "c", "https://x.org/2")
+	link(4, 1, "d", "https://x.org/1") // to the end of the row
+	link(0, 1, "e", "https://x.org/\x1b]52;c;aGk=\a")
+	var sb strings.Builder
+	if err := f.Flush(&sb, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := regexp.MustCompile(`id=\w+`).ReplaceAllString(sb.String(), "id=N")
+	const one, two, end = "\x1b]8;id=N;https://x.org/1\x1b\\", "\x1b]8;id=N;https://x.org/2\x1b\\", "\x1b]8;;\x1b\\"
+	for _, want := range []string{" " + one + "ab" + two + "c" + end + " ", end + "e", one + "d" + end} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q is not in %q", want, got)
+		}
+	}
+	if strings.Contains(got, "]52") {
+		t.Error("a link wrote another sequence")
+	}
+	if ids := regexp.MustCompile(`id=\w+;https://x.org/1`).FindAllString(sb.String(), -1); len(ids) != 2 || ids[0] != ids[1] {
+		t.Errorf("the parts of one link have the IDs %v", ids)
 	}
 }

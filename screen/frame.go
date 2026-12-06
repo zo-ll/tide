@@ -3,6 +3,7 @@
 package screen
 
 import (
+	"hash/fnv"
 	"io"
 	"strconv"
 	"strings"
@@ -15,10 +16,13 @@ import (
 // Ch is what the cell shows: one grapheme, or "" for a blank. SGR is the
 // full escape sequence that styles it, such as "\x1b[1;31m", or "" for the
 // default style. Cont marks the right half of a wide character; Flush skips
-// it, because the character to its left already covers it.
+// it, because the character to its left already covers it. Link is the URI that
+// the terminal opens for the cell, or "". Flush writes it as an OSC 8 hyperlink,
+// and leaves out one with other characters than printable ASCII.
 type Cell struct {
 	Ch   string
 	SGR  string
+	Link string
 	Cont bool
 }
 
@@ -179,7 +183,7 @@ func (f *Frame) Flush(w io.Writer, prev *Frame) error {
 		sb.WriteString("\x1b[")
 		sb.WriteString(strconv.Itoa(y + 1))
 		sb.WriteString(";1H\x1b[0m")
-		cur := ""
+		cur, link := "", ""
 		for x := 0; x < f.Cols; x++ {
 			c := f.Cells[y*f.Cols+x]
 			if c.Cont {
@@ -190,11 +194,18 @@ func (f *Frame) Flush(w io.Writer, prev *Frame) error {
 				sb.WriteString(c.SGR)
 				cur = c.SGR
 			}
+			if c.Link != link {
+				writeLink(&sb, c.Link)
+				link = c.Link
+			}
 			if c.Ch == "" {
 				sb.WriteByte(' ')
 			} else {
 				sb.WriteString(c.Ch)
 			}
+		}
+		if link != "" {
+			writeLink(&sb, "")
 		}
 		sb.WriteString("\x1b[0m")
 	}
@@ -204,4 +215,23 @@ func (f *Frame) Flush(w io.Writer, prev *Frame) error {
 	}
 	_, err := io.WriteString(w, sb.String())
 	return err
+}
+
+// writeLink starts the hyperlink uri, or ends the last one if uri is empty or
+// not valid. Cells with the same URI get the same ID, so the terminal knows that
+// they belong together, also over several rows.
+func writeLink(sb *strings.Builder, uri string) {
+	for i := range len(uri) {
+		if uri[i] < 0x20 || uri[i] > 0x7e {
+			uri = ""
+			break
+		}
+	}
+	if uri == "" {
+		sb.WriteString("\x1b]8;;\x1b\\")
+		return
+	}
+	h := fnv.New64a()
+	h.Write([]byte(uri))
+	sb.WriteString("\x1b]8;id=" + strconv.FormatUint(h.Sum64(), 36) + ";" + uri + "\x1b\\")
 }
