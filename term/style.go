@@ -1,8 +1,8 @@
-package tide
+package term
 
 // Style and escape-sequence helpers: synchronized output, SGR colors, and
 // OSC-8 hyperlinks. These complement the cursor/attribute helpers in
-// terminal.go (HideCursor, MoveTo, Dim, ...) and, like them, write raw
+// cursor.go (HideCursor, MoveTo, ...) and, like them, write raw
 // terminal control sequences that unsupported terminals silently ignore.
 
 import (
@@ -54,3 +54,7 @@ func Hyperlink(url, text string) string {
 	}
 	return "\x1b]8;;" + url + "\x1b\\" + text + "\x1b]8;;\x1b\\"
 }
+
+func Dim(text string) string     { return "\x1b[2m" + text + "\x1b[0m" }
+func Warn(text string) string    { return "\x1b[33m" + text + "\x1b[0m" }
+func Command(text string) string { return "\x1b[36m" + text + "\x1b[0m" }

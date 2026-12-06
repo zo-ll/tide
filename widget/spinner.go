@@ -1,4 +1,4 @@
-package tide
+package widget
 
 // Spinner is a frame-state animator for indeterminate progress. It owns no
 // goroutine, timer, or interval: the caller drives it by calling Tick() each

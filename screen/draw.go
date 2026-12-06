@@ -1,21 +1,24 @@
-// Package tide (continued) — drawing helpers for fullscreen TUI apps.
-// WriteClipped, DrawBox, WrapPlain, HeaderLine, and MoveTo are the
-// primitives that higher-level widgets (Picker, Prompt, Viewport) use.
-package tide
+// Drawing helpers that write straight to the terminal, for apps that do not
+// compose a Frame.
+
+package screen
 
 import (
 	"io"
 	"strings"
+
+	"github.com/zo-ll/tide/term"
+	"github.com/zo-ll/tide/text"
 )
 
-// WriteClipped moves to (row,col), clears the line, and writes text clipped to
+// WriteClipped moves to (row,col), clears the line, and writes s clipped to
 // width display cells. It is the shared primitive for frame-based rendering
 // where every cell is painted at an absolute position.
-func WriteClipped(w io.Writer, row, col, width int, text string) {
-	MoveTo(w, row, col)
-	ClearLine(w)
-	runes := []rune(text)
-	for len(runes) > 0 && DisplayWidth(string(runes)) > width {
+func WriteClipped(w io.Writer, row, col, width int, s string) {
+	term.MoveTo(w, row, col)
+	term.ClearLine(w)
+	runes := []rune(s)
+	for len(runes) > 0 && text.DisplayWidth(string(runes)) > width {
 		runes = runes[:len(runes)-1]
 	}
 	_, _ = io.WriteString(w, string(runes))
@@ -47,31 +50,14 @@ func DrawBox(w io.Writer, top, left, width, height int, title string) {
 	WriteClipped(w, top+height-1, left, width, border)
 }
 
-// WrapPlain wraps text by paragraph (newline-separated), with each paragraph
-// wrapped to width display cells. Empty paragraphs produce a single blank
-// line. It is the paragraph-aware counterpart to Wrap, which wraps a single
-// line.
-func WrapPlain(text string, width int) []string {
-	var out []string
-	for _, para := range strings.Split(text, "\n") {
-		wrapped := Wrap(para, width)
-		if len(wrapped) == 0 {
-			out = append(out, "")
-			continue
-		}
-		out = append(out, wrapped...)
-	}
-	return out
-}
-
 // HeaderLine writes a two-column "left  right" help/status line padded to
 // width and clipped. Used by command help and status rows.
 func HeaderLine(w io.Writer, left, right string, width int, row, col int) {
 	gap := 2
-	text := left
-	room := width - DisplayWidth(left) - DisplayWidth(right) - gap
+	line := left
+	room := width - text.DisplayWidth(left) - text.DisplayWidth(right) - gap
 	if room > 0 {
-		text = left + strings.Repeat(" ", room) + "  " + right
+		line = left + strings.Repeat(" ", room) + "  " + right
 	}
-	WriteClipped(w, row, col, width, text)
+	WriteClipped(w, row, col, width, line)
 }

@@ -1,17 +1,8 @@
-// Package tide is a minimal async terminal toolkit for fullscreen TUI apps.
-//
-// It provides Terminal (raw/alt/mouse mode, size cache + SIGWINCH),
-// Input (channel-based byte reader), Events/Decode (key, mouse and paste
-// events), draw helpers (WriteClipped, DrawBox, WrapPlain,
-// HeaderLine), Frame, widgets (Picker, Prompt, Confirm), and Viewport
-// (scroll window with clamping).
-//
-// tide is not a framework, not a line editor, and has no app scaffold.
-// Its only consumer is trex.
-package tide
+// Package term controls the host terminal: raw mode, the alternate screen,
+// mouse and kitty keyboard reports, the size, and style sequences.
+package term
 
 import (
-	"encoding/base64"
 	"fmt"
 	"io"
 	"os"
@@ -200,9 +191,6 @@ func (t *Terminal) EnableMouseDrag() error {
 	return err
 }
 
-// EnableAltScroll asks terminals to translate wheel movement in the alternate
-// screen into cursor-key events. Unlike full mouse tracking, it preserves the
-// terminal's native click-and-drag text selection behavior.
 // Kitty keyboard protocol flags for EnableKittyKeys.
 const (
 	// KittyDisambiguate makes ESC, alt+key and ctrl+key arrive as CSI u
@@ -240,6 +228,9 @@ func (t *Terminal) DisableKittyKeys() error {
 	return err
 }
 
+// EnableAltScroll asks terminals to translate wheel movement in the alternate
+// screen into cursor-key events. Unlike full mouse tracking, it preserves the
+// terminal's native click-and-drag text selection behavior.
 func (t *Terminal) EnableAltScroll() error {
 	if t.altScroll {
 		return nil
@@ -310,21 +301,3 @@ func (t *Terminal) WatchResize(redraw func()) func() {
 		close(done)
 	}
 }
-
-func HideCursor(w io.Writer)           { _, _ = io.WriteString(w, "\x1b[?25l") }
-func ShowCursor(w io.Writer)           { _, _ = io.WriteString(w, "\x1b[?25h") }
-func ClearScreen(w io.Writer)          { _, _ = io.WriteString(w, "\x1b[H\x1b[2J") }
-func MoveTo(w io.Writer, row, col int) { _, _ = fmt.Fprintf(w, "\x1b[%d;%dH", row, col) }
-func ClearLine(w io.Writer)            { _, _ = io.WriteString(w, "\x1b[2K") }
-
-// SetClipboard asks the terminal to put text on the system clipboard (OSC
-// 52). It works over SSH too, where the terminal allows it.
-func SetClipboard(w io.Writer, text string) {
-	_, _ = io.WriteString(w, "\x1b]52;c;"+base64.StdEncoding.EncodeToString([]byte(text))+"\x1b\\")
-}
-
-func Dim(text string) string               { return dim(text) }
-func Warn(text string) string              { return "\x1b[33m" + text + "\x1b[0m" }
-func Command(text string) string           { return "\x1b[36m" + text + "\x1b[0m" }
-func DisplayWidth(text string) int         { return displayWidth(text) }
-func Wrap(text string, width int) []string { return wrapLineFromRunes([]rune(text), width) }

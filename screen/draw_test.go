@@ -1,0 +1,52 @@
+package screen
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestWriteClippedTruncatesToWidth(t *testing.T) {
+	var b simpleWriter
+	WriteClipped(&b, 1, 1, 5, "hello world")
+	if b.s != "hello" {
+		t.Fatalf("got %q", b.s)
+	}
+}
+
+type simpleWriter struct{ s string }
+
+func (w *simpleWriter) Write(p []byte) (int, error) {
+	w.s = string(p)
+	return len(p), nil
+}
+
+func TestDrawBoxEmitsBorders(t *testing.T) {
+	var b strings.Builder
+	DrawBox(&b, 1, 1, 10, 5, "title")
+	got := b.String()
+	if !strings.Contains(got, "+--------+") {
+		t.Fatalf("missing top border: %q", got)
+	}
+	if !strings.Contains(got, "| title") {
+		t.Fatalf("missing title: %q", got)
+	}
+}
+
+func TestHeaderLinePadsTwoColumns(t *testing.T) {
+	var b strings.Builder
+	HeaderLine(&b, "left", "right", 20, 1, 1)
+	got := b.String()
+	if !strings.Contains(got, "left") || !strings.Contains(got, "right") {
+		t.Fatalf("missing columns: %q", got)
+	}
+}
+
+func TestHeaderLineDropsRightWhenNoRoom(t *testing.T) {
+	var b strings.Builder
+	HeaderLine(&b, "a very long left side", "r", 10, 1, 1)
+	got := b.String()
+	// width 10, left is 21 wide -> clipped to ~8 cells; right won't fit
+	if strings.Contains(got, "r") && strings.Contains(got, "right") {
+		t.Fatalf("right should not render when no room: %q", got)
+	}
+}

@@ -1,4 +1,4 @@
-package tide
+package screen
 
 import (
 	"strings"

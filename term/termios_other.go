@@ -1,12 +1,12 @@
 //go:build !linux
 
-package tide
+package term
 
 // Non-Linux terminal control via the stty(1) subprocess. macOS/BSD expose
 // different ioctl request numbers and termios struct layouts than Linux, so
 // rather than track each platform's constants we defer to stty, which every
 // POSIX system ships. These mirror the signatures of the syscall-based
-// implementation in text_linux.go so terminal.go is portable unchanged.
+// implementation in termios_linux.go so terminal.go is portable unchanged.
 //
 // Because the shared *syscall.Termios signature cannot carry stty's opaque
 // "-g" state string, the saved settings are held in package-level maps keyed

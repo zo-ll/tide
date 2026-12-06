@@ -1,9 +1,13 @@
-package tide
+// Package screen composes and draws what a fullscreen app shows: Frame is a
+// grid of cells, and Viewport is a scrolled window over lines.
+package screen
 
 import (
 	"io"
 	"strconv"
 	"strings"
+
+	"github.com/zo-ll/tide/text"
 )
 
 // Cell is one terminal cell of a Frame.
@@ -124,8 +128,8 @@ func (f *Frame) Box(x, y, w, h int, sgr string) {
 func (f *Frame) Text(x, y int, s, sgr string) int {
 	last := -1
 	for _, r := range s {
-		w := runeWidth(r)
-		if w == 0 && !isCombining(r) {
+		w := text.RuneWidth(r)
+		if w == 0 && !text.IsCombining(r) {
 			continue // control characters
 		}
 		if w == 0 {

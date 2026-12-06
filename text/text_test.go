@@ -1,4 +1,4 @@
-package tide
+package text
 
 import "testing"
 
@@ -33,19 +33,4 @@ func TestWrapPlainSplitsParagraphs(t *testing.T) {
 	if len(out) != 2 || out[0] != "hello" || out[1] != "world" {
 		t.Fatalf("out = %#v", out)
 	}
-}
-
-func TestWriteClippedTruncatesToWidth(t *testing.T) {
-	var b simpleWriter
-	WriteClipped(&b, 1, 1, 5, "hello world")
-	if b.s != "hello" {
-		t.Fatalf("got %q", b.s)
-	}
-}
-
-type simpleWriter struct{ s string }
-
-func (w *simpleWriter) Write(p []byte) (int, error) {
-	w.s = string(p)
-	return len(p), nil
 }

@@ -1,8 +1,6 @@
-package tide
+package input
 
-import (
-	"testing"
-)
+import "testing"
 
 func TestReadEscapeArrowAndMouse(t *testing.T) {
 	cases := []struct {

@@ -12,7 +12,21 @@ It exists for apps that want a fullscreen terminal UI without adopting a full
 framework. Application state, transcripts, tool dispatch, and domain rendering
 belong in the app; tide stays the small terminal surface underneath.
 
-## What it provides
+## Packages
+
+| Package | What it has |
+| --- | --- |
+| [`term`](term) | `Terminal`: raw mode, alternate screen, mouse and kitty keyboard reports, cached size (`WatchResize`); cursor, clipboard and style sequences |
+| [`input`](input) | `Input`: an async byte reader; `Events` and `Decode`: `Key`, `Mouse` and paste events |
+| [`screen`](screen) | `Frame`: a cell grid that writes only changed rows; `Viewport`: a scroll window; direct draw helpers |
+| [`widget`](widget) | `Picker`, `Prompt`, `Confirm` and `Spinner` |
+| [`text`](text) | `DisplayWidth`, `Wrap` and `WrapPlain` |
+
+`text` and `input` import no other tide package. `term` does not either.
+`screen` uses `term` and `text`, and `widget` uses `input`, `screen` and
+`text`.
+
+## Details
 
 - **Terminal** — raw mode, alternate screen, SGR mouse enable/disable, kitty
   keyboard protocol (`EnableKittyKeys`, popped again by `Close`), cached
@@ -49,23 +63,22 @@ belong in the app; tide stays the small terminal surface underneath.
 ## Install
 
 ```
-go get github.com/zo-ll/tide
+go get github.com/zo-ll/tide@latest
 ```
 
 ## Usage sketch
 
 ```go
-term, _ := tide.Open(in, out)
-term.EnterRaw()
-term.EnterAltScreen()
-term.EnableMouse()
-term.EnableKittyKeys(tide.KittyDisambiguate)
-defer term.Close()
-defer term.WatchResize(redraw)()
+t, _ := term.Open(in, out)
+t.EnterRaw()
+t.EnterAltScreen()
+t.EnableMouse()
+t.EnableKittyKeys(term.KittyDisambiguate)
+defer t.Close()
+defer t.WatchResize(redraw)()
 
-in := tide.NewInput(term.In)
-events := in.Events()
-var prev *tide.Frame
+events := input.NewInput(t.In).Events()
+var prev *screen.Frame
 for {
     select {
     case <-resize:
@@ -73,18 +86,18 @@ for {
     case ev := <-events:
         // ev.Kind is EventKey, EventPaste or EventMouse
     }
-    size := term.Size()
-    f := tide.NewFrame(size.Cols, size.Rows)
+    size := t.Size()
+    f := screen.NewFrame(size.Cols, size.Rows)
     f.Text(0, 0, "hello", "\x1b[1m")
-    f.Cursor = tide.Cursor{Visible: true, X: 5, Y: 0, Shape: tide.CursorBar}
-    tide.BeginSync(term.Out)
-    f.Flush(term.Out, prev)
-    tide.EndSync(term.Out)
+    f.Cursor = screen.Cursor{Visible: true, X: 5, Y: 0, Shape: screen.CursorBar}
+    term.BeginSync(t.Out)
+    f.Flush(t.Out, prev)
+    term.EndSync(t.Out)
     prev = f
 }
 
 // modal: keep it while it is open
-picker := &tide.Picker{Title: "choose", Items: items}
+picker := &widget.Picker{Title: "choose", Items: items}
 // on each key event:
 if done, ok := picker.Key(ev.Key); done {
     if ok {

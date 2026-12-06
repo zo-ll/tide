@@ -1,9 +1,9 @@
 //go:build linux
 
-package tide
+package term
 
 // Linux terminal control via direct syscalls. macOS/BSD use different ioctl
-// request numbers and are served by the stty-based fallback in text_other.go.
+// request numbers and are served by the stty-based fallback in termios_other.go.
 // The three functions here (getTermios, setTermios, terminalSize) share their
 // signatures with that fallback so terminal.go compiles against either.
 
