@@ -20,6 +20,8 @@ const (
 	EventKey EventKind = iota
 	EventPaste
 	EventMouse
+	EventColor // the answer to a question of term.QueryColors
+	EventTheme // the terminal changed its colors (term.EnableThemeReports)
 )
 
 // Event is one decoded unit of terminal input.
@@ -28,4 +30,18 @@ type Event struct {
 	Key   Key
 	Paste string
 	Mouse Mouse
+	Color Color
 }
+
+// Color is a color that the terminal uses. Index is 0 to 255 for the palette,
+// or one of the constants below.
+type Color struct {
+	Index   int
+	R, G, B uint8
+}
+
+const (
+	ColorForeground = 256 + iota // the default text color
+	ColorBackground
+	ColorCursor
+)

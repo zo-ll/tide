@@ -141,3 +141,63 @@ func TestKeyText(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodeColors(t *testing.T) {
+	for in, want := range map[string]Color{
+		"\x1b]11;rgb:c0c0/c0c0/c0c0\x1b\\":   {ColorBackground, 0xc0, 0xc0, 0xc0},
+		"\x1b]10;rgb:00/80/ff\a":             {ColorForeground, 0, 0x80, 0xff},
+		"\x1b]12;rgb:f/0/8\x1b\\":            {ColorCursor, 0xff, 0, 0x88},
+		"\x1b]4;7;rgb:5050/1234/ffff\x1b\\":  {7, 0x50, 0x12, 0xff},
+		"\x1b]11;rgba:c0c0/c0c0/c0c0/ffff\a": {ColorBackground, 0xc0, 0xc0, 0xc0},
+	} {
+		evs := decodeAll(t, in+"x")
+		if len(evs) != 2 || evs[0].Kind != EventColor || evs[0].Color != want || evs[1].Key.Rune != 'x' {
+			t.Errorf("%q: got %+v, want %+v and x", in, evs, want)
+		}
+	}
+}
+
+// Other answers type nothing, and Alt+] stays a key.
+func TestDecodeOSCIsNoText(t *testing.T) {
+	for in, want := range map[string]string{
+		"\x1b]52;c;aGk=\x1b\\x":       "x",
+		"\x1b]11;nonsense\ax":         "x",
+		"\x1b]4;999;rgb:0/0/0\x1b\\x": "x",
+		"\x1b]11;rgb:0/0\x1b[Ax":      "up x",
+		"\x1b]":                       "alt+]",
+		"\x1b]x":                      "alt+] x",
+		"\x1b]\x1b[A":                 "alt+] up",
+		"\x1b]2":                      "alt+] 2",
+		"\x1b]12ab":                   "alt+] 1 2 a b",
+		"\x1b];x":                     "alt+] ; x",
+	} {
+		if got := keyStrings(decodeAll(t, in)); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+	if evs := decodeAll(t, "\x1b[?997;2n"); len(evs) != 1 || evs[0].Kind != EventTheme {
+		t.Errorf("a theme report: got %+v", evs)
+	}
+}
+
+// The same with a terminal that stays open: a digit after Alt+] is a key when
+// nothing more comes.
+func TestDecodeAltBracketAndDigit(t *testing.T) {
+	src := make(chan byte, 8)
+	evs := Decode(src)
+	for _, b := range []byte("\x1b]2") {
+		src <- b
+	}
+	var got []Event
+	for range 2 {
+		select {
+		case ev := <-evs:
+			got = append(got, ev)
+		case <-time.After(time.Second):
+			t.Fatalf("only %q came", keyStrings(got))
+		}
+	}
+	if s := keyStrings(got); s != "alt+] 2" {
+		t.Errorf("got %q", s)
+	}
+}

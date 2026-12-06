@@ -12,8 +12,8 @@ var EscTimeout = 25 * time.Millisecond
 
 // Decode reads bytes from src and returns a channel of input events. It
 // understands legacy keys, xterm modifier sequences, the kitty keyboard
-// protocol's CSI u keys, SGR mouse reports and bracketed paste. The returned
-// channel closes when src closes.
+// protocol's CSI u keys, SGR mouse reports, bracketed paste, and answers about
+// colors. The returned channel closes when src closes.
 func Decode(src <-chan byte) <-chan Event {
 	out := make(chan Event, 64)
 	d := &decoder{in: src, out: out}
@@ -133,6 +133,8 @@ func (d *decoder) escape() {
 		if name := ss3Name(c); name != "" {
 			d.key(name, 0, 0)
 		}
+	case ']':
+		d.osc()
 	case 0x1b:
 		d.key(KeyEscape, 0, ModAlt)
 	default:
@@ -205,6 +207,11 @@ func (d *decoder) csi() {
 		return
 	}
 
+	if strings.HasPrefix(body, "?997;") && final == 'n' {
+		d.out <- Event{Kind: EventTheme}
+		return
+	}
+
 	params := strings.Split(body, ";")
 	num := func(i int) int {
 		if i >= len(params) {
@@ -232,6 +239,85 @@ func (d *decoder) csi() {
 			d.key("", rune(code), m)
 		}
 	}
+}
+
+// maxOSC is the length of the longest answer that osc reads, in bytes.
+const maxOSC = 4096
+
+// osc reads an OSC sequence, the answer to a question. Alt+] starts with the
+// same two bytes, so it is an answer only if a number and a semicolon follow.
+// Otherwise the bytes are keys that the user typed.
+func (d *decoder) osc() {
+	var seq []byte
+	for {
+		c, ok := d.next(false)
+		if ok {
+			seq = append(seq, c)
+		}
+		if ok && c >= '0' && c <= '9' && len(seq) < 8 {
+			continue
+		}
+		if ok && c == ';' && len(seq) > 1 {
+			break
+		}
+		d.key("", ']', ModAlt)
+		d.buf = append(seq, d.buf...)
+		return
+	}
+	for len(seq) < maxOSC {
+		c, ok := d.next(false)
+		if !ok || c == 0x07 {
+			break
+		}
+		if c == 0x1b {
+			if c, ok := d.next(false); ok && c != '\\' { // not the end: a new sequence
+				d.buf = append([]byte{0x1b, c}, d.buf...)
+			}
+			break
+		}
+		seq = append(seq, c)
+	}
+	if c, ok := parseColor(string(seq)); ok {
+		d.out <- Event{Kind: EventColor, Color: c}
+	}
+}
+
+// parseColor reads the answer to OSC 4, 10, 11 or 12, such as
+// "11;rgb:c0c0/c0c0/c0c0" or "4;1;rgb:ff/00/00".
+func parseColor(s string) (c Color, ok bool) {
+	num, rest, _ := strings.Cut(s, ";")
+	switch num {
+	case "4":
+		num, rest, _ = strings.Cut(rest, ";")
+		i, err := strconv.Atoi(num)
+		if err != nil || i < 0 || i > 255 {
+			return c, false
+		}
+		c.Index = i
+	case "10":
+		c.Index = ColorForeground
+	case "11":
+		c.Index = ColorBackground
+	case "12":
+		c.Index = ColorCursor
+	default:
+		return c, false
+	}
+	kind, value, _ := strings.Cut(rest, ":")
+	parts := strings.Split(value, "/")
+	if !(kind == "rgb" && len(parts) == 3 || kind == "rgba" && len(parts) == 4) {
+		return c, false
+	}
+	for i, p := range []*uint8{&c.R, &c.G, &c.B} {
+		n, err := strconv.ParseUint(parts[i], 16, 16)
+		if err != nil {
+			return c, false
+		}
+		// One to four digits stand for a share of the largest such number.
+		top := uint64(1)<<(4*len(parts[i])) - 1
+		*p = uint8((n*255 + top/2) / top)
+	}
+	return c, true
 }
 
 func (d *decoder) paste() {

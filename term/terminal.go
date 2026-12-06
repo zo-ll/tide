@@ -25,6 +25,7 @@ type Terminal struct {
 	kitty     bool
 	drag      bool
 	altScroll bool
+	theme     bool
 	size      Size
 	hasSize   bool
 }
@@ -57,6 +58,11 @@ func (t *Terminal) Close() error {
 	var err error
 	if t.kitty {
 		if e := t.DisableKittyKeys(); err == nil && e != nil {
+			err = e
+		}
+	}
+	if t.theme {
+		if e := t.DisableThemeReports(); err == nil && e != nil {
 			err = e
 		}
 	}
