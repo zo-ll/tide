@@ -119,6 +119,17 @@ if done, ok := picker.Key(ev.Key); done {
 picker.Draw(f)
 ```
 
+## Key inspector
+
+`tidekeys` shows the bytes that your terminal sends for each key, mouse action,
+paste and focus change, and the event that tide makes of them. It can switch the
+kitty keyboard protocol on and off. [Its source](cmd/tidekeys/main.go) is also a
+short example of a tide app.
+
+```
+go run github.com/zo-ll/tide/cmd/tidekeys@latest
+```
+
 ## Scope
 
 tide is deliberately not:
