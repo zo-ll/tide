@@ -148,3 +148,15 @@ func TestFrameFlushLinks(t *testing.T) {
 		t.Errorf("the parts of one link have the IDs %v", ids)
 	}
 }
+
+// tmux wraps a skin tone that ends in the last column, so Flush turns wrap off
+// for a sequence that fits exactly.
+func TestFrameFlushDoesNotWrapASequence(t *testing.T) {
+	f := NewFrame(10, 1)
+	f.Text(7, 0, "☝🏽b", "")
+	var sb strings.Builder
+	f.Flush(&sb, nil)
+	if want := "\x1b[?7l☝🏽\x1b[?7h\x1b[1;10Hb"; !strings.Contains(sb.String(), want) {
+		t.Errorf("%q is not in %q", want, sb.String())
+	}
+}

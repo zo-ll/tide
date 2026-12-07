@@ -167,8 +167,9 @@ func (f *Frame) rowEqual(o *Frame, y int) bool {
 
 // Flush writes the rows of f that differ from prev, or every row when prev
 // is nil or has another size, and leaves the style reset. It hides the
-// cursor while it draws, then shows it as f.Cursor says. Wrap it in
-// BeginSync and EndSync for a tear-free update.
+// cursor while it draws, then shows it as f.Cursor says. It expects automatic
+// wrap (mode 7) to be on, the default, and can turn it off and on again. Wrap
+// it in BeginSync and EndSync for a tear-free update.
 func (f *Frame) Flush(w io.Writer, prev *Frame) error {
 	var sb strings.Builder
 	sb.WriteString("\x1b[?25l")
@@ -232,14 +233,17 @@ func runeWidths(s string) int {
 // draw each rune on its own, in sum cells. So writeSequence first blanks the
 // cells of the character, for a terminal that draws less. Then it moves the
 // cursor to the cell after them, so the next cells replace what a terminal
-// draws too much.
+// draws too much. Near the right edge it turns automatic wrap off; tmux then
+// shows only the first emoji of a sequence in the last two columns.
 func (f *Frame) writeSequence(sb *strings.Builder, x, y, cells int, ch string, sum int) {
 	moveTo := func(x int) {
 		sb.WriteString("\x1b[" + strconv.Itoa(y+1) + ";" + strconv.Itoa(x+1) + "H")
 	}
 	sb.WriteString("  "[:cells])
 	moveTo(x)
-	if x+sum > f.Cols { // do not let it wrap to the next row
+	if x+sum >= f.Cols {
+		// Do not let it wrap to the next row. tmux can wrap a skin tone that
+		// ends in the last column, so this is also for an exact fit.
 		sb.WriteString("\x1b[?7l" + ch + "\x1b[?7h")
 	} else {
 		sb.WriteString(ch)

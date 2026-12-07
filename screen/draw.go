@@ -13,11 +13,22 @@ import (
 
 // WriteClipped moves to (row,col), clears the line, and writes s clipped to
 // width display cells. It is the shared primitive for frame-based rendering
-// where every cell is painted at an absolute position.
+// where every cell is painted at an absolute position. Some terminals draw each
+// rune of an emoji sequence on its own, so WriteClipped counts the cells of all
+// its runes: s does not go past width in any terminal.
 func WriteClipped(w io.Writer, row, col, width int, s string) {
 	term.MoveTo(w, row, col)
 	term.ClearLine(w)
-	_, _ = io.WriteString(w, text.Clip(string([]rune(s)), width)) // invalid bytes become U+FFFD
+	s = string([]rune(s)) // invalid bytes become U+FFFD
+	end := 0
+	for end < len(s) {
+		ch, cells := text.Grapheme(s[end:])
+		if width -= max(cells, runeWidths(ch)); width < 0 {
+			break
+		}
+		end += len(ch)
+	}
+	_, _ = io.WriteString(w, s[:end])
 }
 
 // DrawBox draws a bordered modal frame with a title on the top border.

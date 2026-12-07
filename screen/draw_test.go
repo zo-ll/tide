@@ -50,3 +50,16 @@ func TestHeaderLineDropsRightWhenNoRoom(t *testing.T) {
 		t.Fatalf("right should not render when no room: %q", got)
 	}
 }
+
+// A sequence of runes is written as a whole, and only if it also fits in a
+// terminal that draws each rune on its own.
+func TestWriteClippedSequences(t *testing.T) {
+	const thumb = "👍🏽" // two cells, or four
+	for width, want := range map[int]string{3: "a", 4: "a", 5: "a" + thumb, 6: "a" + thumb + "b"} {
+		var sb strings.Builder
+		WriteClipped(&sb, 1, 1, width, "a"+thumb+"b")
+		if got := strings.TrimPrefix(sb.String(), "\x1b[1;1H\x1b[2K"); got != want {
+			t.Errorf("width %d: %+q, want %+q", width, got, want)
+		}
+	}
+}
