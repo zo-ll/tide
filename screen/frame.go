@@ -128,7 +128,8 @@ func (f *Frame) Box(x, y, w, h int, sgr string) {
 // Text writes s from x, y in one style and returns the column after it. Wide
 // runes take two cells, combining marks join the cell before them, and text
 // past the right edge is cut off. A wide rune that would not fit is dropped,
-// and so are control characters.
+// and so are control characters. A wide rune that the left edge cuts shows as
+// a blank.
 func (f *Frame) Text(x, y int, s, sgr string) int {
 	last := -1
 	for _, r := range s {
@@ -147,7 +148,8 @@ func (f *Frame) Text(x, y int, s, sgr string) int {
 		}
 		f.Set(x, y, Cell{Ch: string(r), SGR: sgr})
 		if w == 2 {
-			f.Set(x+1, y, Cell{SGR: sgr, Cont: true})
+			// Without its left half, the character is a blank.
+			f.Set(x+1, y, Cell{SGR: sgr, Cont: x >= 0})
 		}
 		last = x
 		x += w
