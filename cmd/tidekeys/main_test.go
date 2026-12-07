@@ -18,6 +18,7 @@ func TestSplitAndDescribe(t *testing.T) {
 		{"\x1b[99;5u", "key ctrl+c (U+0063)"},
 		{"\x1bx", "key alt+x (U+0078)"},
 		{"\x1b]", "key alt+] (U+005D)"},
+		{"2", "key 2 (U+0032)"},
 		{"\x1b[25~", "no event"},
 		{"\x1b[200~a\nb\x1b[A\x1b[201~", `paste "a\nb\x1b[A"`},
 		{"\x1b[<0;3;4M", "mouse button 0 pressed at 2,3"},
@@ -59,6 +60,9 @@ func TestApp(t *testing.T) {
 	if a.kitty {
 		t.Error("F2 did not switch the kitty protocol off")
 	}
+	if len(a.lines) != 5 {
+		t.Errorf("%d lines, want all 5 inputs", len(a.lines))
+	}
 	f := screen.NewFrame(60, 12)
 	a.draw(f)
 	a.draw(screen.NewFrame(1, 1)) // must not panic
@@ -71,5 +75,30 @@ func TestApp(t *testing.T) {
 	}
 	if !a.input("y") {
 		t.Error("y did not stop the program")
+	}
+}
+
+func TestLongInputTakesSeveralRows(t *testing.T) {
+	const paste = "The quick brown fox jumps over the lazy dog."
+	var a app
+	a.input("a")
+	a.input(pasteStart + paste + pasteEnd)
+	f := screen.NewFrame(60, 8)
+	a.draw(f)
+	var left, right string
+	for y := 3; y < f.Rows; y++ {
+		for x := range f.Cols {
+			if ch := f.At(x, y).Ch; x < 30 {
+				left += ch
+			} else {
+				right += ch
+			}
+		}
+	}
+	if want := `"\x1b[200~` + paste + `\x1b[201~"`; left != want {
+		t.Errorf("bytes %s, want %s", left, want)
+	}
+	if want := `paste "` + paste + `"`; right != want {
+		t.Errorf("event %s, want %s", right, want)
 	}
 }

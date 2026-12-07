@@ -13,6 +13,7 @@ import (
 	"github.com/zo-ll/tide/input"
 	"github.com/zo-ll/tide/screen"
 	"github.com/zo-ll/tide/term"
+	"github.com/zo-ll/tide/text"
 	"github.com/zo-ll/tide/widget"
 )
 
@@ -45,7 +46,7 @@ func run() error {
 		}
 	})()
 	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, syscall.SIGTERM, syscall.SIGHUP)
+	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 
 	units := make(chan string)
 	go split(input.NewInput(t.In).C(), units)
@@ -99,32 +100,26 @@ type app struct {
 type line struct{ raw, event string }
 
 // input handles the bytes of one input, and tells whether the program stops.
-func (a *app) input(raw string) (done bool) {
+func (a *app) input(raw string) (stop bool) {
 	events := decode(raw)
-	if a.quit != nil {
-		for _, ev := range events {
-			if ev.Kind != input.EventKey {
-				continue
-			}
-			if done, yes := a.quit.Key(ev.Key); done {
-				a.quit = nil
-				return yes
-			}
-		}
-		return false
-	}
 	if len(events) == 0 {
 		a.lines = append(a.lines, line{raw, "no event"})
 	}
 	for _, ev := range events {
 		a.lines = append(a.lines, line{raw, describe(ev)})
-		if ev.Kind != input.EventKey {
-			continue
-		}
-		switch ev.Key.String() {
-		case "f2":
+		switch {
+		case ev.Kind != input.EventKey:
+		case a.quit != nil:
+			done, yes := a.quit.Key(ev.Key)
+			if yes {
+				return true
+			}
+			if done {
+				a.quit = nil
+			}
+		case ev.Key.String() == "f2":
 			a.kitty = !a.kitty
-		case "ctrl+c":
+		case ev.Key.String() == "ctrl+c":
 			a.quit = &widget.Confirm{Question: "Stop tidekeys?"}
 		}
 	}
@@ -141,19 +136,48 @@ func (a *app) draw(f *screen.Frame) {
 		kitty = "on"
 	}
 	f.Text(0, 0, "Kitty keyboard protocol: "+kitty+"   F2 switches it   Ctrl+C stops", bold)
-	split := f.Cols / 2
+	col := f.Cols / 2
 	f.Text(0, 1, "Bytes", dim)
-	f.Text(split, 1, "Event", dim)
-	lines := a.lines[max(0, len(a.lines)-max(0, f.Rows-2)):]
-	for i, l := range lines {
-		f.Text(0, 2+i, strconv.QuoteToASCII(l.raw), "")
-		// The event goes over the end of long bytes, with a space before it.
-		f.Fill(split-1, 2+i, f.Cols-split+1, 1, screen.Cell{})
-		f.Text(split, 2+i, l.event, "")
+	f.Text(col, 1, "Event", dim)
+
+	// The last rows that fit. A long input takes several rows.
+	var rows []line
+	for i := len(a.lines) - 1; i >= 0 && len(rows) < f.Rows-2; i-- {
+		raw := wrap(strconv.QuoteToASCII(a.lines[i].raw), col-1)
+		event := wrap(a.lines[i].event, f.Cols-col)
+		l := make([]line, max(len(raw), len(event)))
+		for j := range raw {
+			l[j].raw = raw[j]
+		}
+		for j := range event {
+			l[j].event = event[j]
+		}
+		rows = append(l, rows...)
+	}
+	rows = rows[max(0, len(rows)-max(0, f.Rows-2)):]
+	for i, l := range rows {
+		f.Text(0, 2+i, l.raw, "")
+		f.Text(col, 2+i, l.event, "")
 	}
 	if a.quit != nil {
 		a.quit.Draw(f)
 	}
+}
+
+// wrap cuts s into rows of at most width cells. text.Wrap cuts at spaces and
+// drops them, but here the user wants to see each character.
+func wrap(s string, width int) []string {
+	var rows []string
+	start, used := 0, 0
+	for i, r := range s {
+		w := text.RuneWidth(r)
+		if used+w > width && i > start {
+			rows = append(rows, s[start:i])
+			start, used = i, 0
+		}
+		used += w
+	}
+	return append(rows, s[start:])
 }
 
 // decode returns the events that tide makes of the bytes of one input.

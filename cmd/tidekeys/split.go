@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -55,7 +54,8 @@ func split(src <-chan byte, out chan<- string) {
 }
 
 // unitLen returns the length of the first input in s, or 0 if its end is not
-// in s yet. s is not a paste.
+// in s yet. s is not a paste, and not an answer (OSC), because tidekeys asks the
+// terminal no questions: ESC ] is Alt+].
 func unitLen(s string) int {
 	switch {
 	case s == "" || s == "\x1b":
@@ -76,24 +76,11 @@ func unitLen(s string) int {
 			return 0
 		}
 		return 3
-	case ']':
-		// An answer starts with a number. Otherwise it is Alt+].
-		if len(s) > 2 && (s[2] < '0' || s[2] > '9') {
-			return 2
-		}
-		return max(endOf(s, "\x1b\\"), endOf(s, "\x07"))
 	case 0x1b:
 		return 2
 	}
 	if n := runeLen(s[1:]); n > 0 {
 		return 1 + n
-	}
-	return 0
-}
-
-func endOf(s, end string) int {
-	if i := strings.Index(s, end); i >= 0 {
-		return i + len(end)
 	}
 	return 0
 }
