@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 )
 
@@ -27,8 +28,7 @@ type Terminal struct {
 	altScroll bool
 	theme     bool
 	focus     bool
-	size      Size
-	hasSize   bool
+	size      atomic.Pointer[Size] // nil until the first refreshSize
 }
 
 func Open(in *os.File, out io.Writer) (*Terminal, error) {
@@ -268,7 +268,7 @@ func (t *Terminal) DisableAltScroll() error {
 
 // refreshSize queries the terminal size via ioctl and caches it. Call on Open
 // and on SIGWINCH; Size() returns the cached value without a syscall.
-func (t *Terminal) refreshSize() {
+func (t *Terminal) refreshSize() Size {
 	rows, cols := terminalSize(t.In)
 	if cols <= 0 {
 		cols = 80
@@ -276,16 +276,18 @@ func (t *Terminal) refreshSize() {
 	if rows <= 0 {
 		rows = 24
 	}
-	t.size = Size{Rows: rows, Cols: cols}
-	t.hasSize = true
+	size := Size{Rows: rows, Cols: cols}
+	t.size.Store(&size)
+	return size
 }
 
+// Size returns the cached size. It is safe to call while WatchResize runs,
+// also from its redraw callback.
 func (t *Terminal) Size() Size {
-	if t.hasSize {
-		return t.size
+	if size := t.size.Load(); size != nil {
+		return *size
 	}
-	t.refreshSize()
-	return t.size
+	return t.refreshSize()
 }
 
 // WatchResize refreshes the cached terminal size on SIGWINCH and calls redraw
