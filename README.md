@@ -19,7 +19,7 @@ belong in the app; tide stays the small terminal surface underneath.
 | [`term`](term) | `Terminal`: raw mode, alternate screen, mouse and kitty keyboard reports, cached size (`WatchResize`); cursor, clipboard, color and style sequences |
 | [`input`](input) | `Input`: an async byte reader; `Events` and `Decode`: `Key`, `Mouse`, paste and `Color` events |
 | [`screen`](screen) | `Frame`: a cell grid that writes only changed rows; `Viewport`: a scroll window; direct draw helpers |
-| [`widget`](widget) | `Picker`, `Prompt`, `Confirm` and `Spinner` |
+| [`widget`](widget) | `Field`, `Picker`, `Prompt`, `Confirm` and `Spinner` |
 | [`text`](text) | `DisplayWidth`, `Wrap`, `WrapPlain`, `Clip` and `Grapheme` |
 
 `text` and `input` import no other tide package. `term` does not either.
@@ -55,7 +55,8 @@ belong in the app; tide stays the small terminal surface underneath.
   wrap), `HeaderLine` (two-column status/help row)
 - **Widgets** — `Picker` (searchable scrollable list), `Prompt` (one-line
   text input) and `Confirm` (yes/no question): modals that take keys from
-  your event loop (`Key`) and draw over your frame (`Draw`); and `Spinner`
+  your event loop (`Key`) and draw over your frame (`Draw`); `Field`, the text
+  input of `Prompt` at any position in your own layout; and `Spinner`
   (caller-driven braille progress indicator)
 - **Viewport** — scrollback window with `Scroll` / `Bottom` / `Visible`
 - **Text engine** — `DisplayWidth`, `Wrap`, `Clip` and `Grapheme`, which take
