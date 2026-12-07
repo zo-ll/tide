@@ -26,6 +26,7 @@ type Terminal struct {
 	kitty     bool
 	drag      bool
 	altScroll bool
+	altSaved  bool // the terminal saved its own alternate scroll mode
 	theme     bool
 	focus     bool
 	size      atomic.Pointer[Size] // nil until the first refreshSize
@@ -57,7 +58,9 @@ func IsTerminal(f *os.File) bool {
 
 // Close turns off all that the methods of t turned on. If t is in the alternate
 // screen, it also shows the cursor and resets its shape, because a fullscreen
-// app changes them. A second call does nothing.
+// app changes them. The reset selects the default shape of the terminal; xterm
+// selects a block, also if its configuration has another shape. A second call
+// does nothing.
 func (t *Terminal) Close() error {
 	var err error
 	if t.kitty {
@@ -80,8 +83,10 @@ func (t *Terminal) Close() error {
 			err = e
 		}
 	}
-	if t.altScroll {
-		if e := t.DisableAltScroll(); err == nil && e != nil {
+	if t.altSaved {
+		// Many terminals have this mode on by default: do not turn it off.
+		t.altSaved, t.altScroll = false, false
+		if _, e := io.WriteString(t.Out, "\x1b[?1007r"); err == nil && e != nil {
 			err = e
 		}
 	}
@@ -248,7 +253,8 @@ func (t *Terminal) DisableKittyKeys() error {
 
 // EnableAltScroll asks terminals to translate wheel movement in the alternate
 // screen into cursor-key events. Unlike full mouse tracking, it preserves the
-// terminal's native click-and-drag text selection behavior.
+// terminal's native click-and-drag text selection behavior. Close restores the
+// mode that the terminal had before.
 func (t *Terminal) EnableAltScroll() error {
 	if t.altScroll {
 		return nil
@@ -258,8 +264,13 @@ func (t *Terminal) EnableAltScroll() error {
 			return err
 		}
 	}
-	_, err := io.WriteString(t.Out, "\x1b[?1007h")
+	seq := "\x1b[?1007h"
+	if !t.altSaved {
+		seq = "\x1b[?1007s" + seq
+	}
+	_, err := io.WriteString(t.Out, seq)
 	t.altScroll = err == nil
+	t.altSaved = t.altSaved || err == nil
 	return err
 }
 

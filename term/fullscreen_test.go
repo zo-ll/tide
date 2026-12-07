@@ -47,7 +47,7 @@ func TestOpenFullscreen(t *testing.T) {
 		{Fullscreen{}, "", ""},
 		{Fullscreen{Mouse: true, KittyKeys: KittyDisambiguate}, "\x1b[?1000h\x1b[?1006h\x1b[>1u", "\x1b[<u\x1b[?1000l\x1b[?1006l"},
 		{Fullscreen{MouseDrag: true, AltScroll: true}, "\x1b[?1000h\x1b[?1006h\x1b[?1002h", "\x1b[?1002l\x1b[?1000l\x1b[?1006l"},
-		{Fullscreen{AltScroll: true, ThemeReports: true, FocusReports: true}, "\x1b[?1007h\x1b[?2031h\x1b[?1004h", "\x1b[?2031l\x1b[?1004l\x1b[?1007l"},
+		{Fullscreen{AltScroll: true, ThemeReports: true, FocusReports: true}, "\x1b[?1007s\x1b[?1007h\x1b[?2031h\x1b[?1004h", "\x1b[?2031l\x1b[?1004l\x1b[?1007r"},
 	} {
 		var out strings.Builder
 		term, err := OpenFullscreen(pipe(t), &out, c.o)
@@ -82,5 +82,21 @@ func TestOpenFullscreenUndoesAfterAnError(t *testing.T) {
 	}
 	if _, err := OpenFullscreen(nil, out, Fullscreen{}); err == nil {
 		t.Error("no error without an input")
+	}
+}
+
+// Close restores the alternate scroll mode of the terminal, also if the app
+// turned it off before.
+func TestCloseRestoresAltScroll(t *testing.T) {
+	var out strings.Builder
+	term := &Terminal{Out: &out}
+	for _, step := range []func() error{term.EnableAltScroll, term.DisableAltScroll, term.EnableAltScroll, term.EnableMouse, term.Close, term.Close} {
+		if err := step(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := "\x1b[?1007s\x1b[?1007h\x1b[?1007l\x1b[?1007h\x1b[?1007l\x1b[?1000h\x1b[?1006h\x1b[?1000l\x1b[?1006l\x1b[?1007r"
+	if got := out.String(); got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
