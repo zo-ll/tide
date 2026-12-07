@@ -126,9 +126,20 @@ func (e *emulator) num(s string) int {
 	return n
 }
 
-// sgr adds the parameters to the style. 0 resets it.
+// sgr adds the parameters to the style. 0 resets it, but not as a part of a
+// color, such as 48;2;255;0;0.
 func (e *emulator) sgr(params string) {
-	for _, p := range strings.Split(params, ";") {
+	ps := strings.Split(params, ";")
+	for len(ps) > 0 {
+		n := 1
+		if (ps[0] == "38" || ps[0] == "48" || ps[0] == "58") && len(ps) > 1 {
+			n = min(map[string]int{"5": 3, "2": 5}[ps[1]], len(ps))
+			if n == 0 {
+				e.t.Fatalf("unknown color: %q", params)
+			}
+		}
+		p := strings.Join(ps[:n], ";")
+		ps = ps[n:]
 		switch {
 		case p == "" || p == "0":
 			e.style = ""

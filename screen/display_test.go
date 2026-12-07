@@ -62,6 +62,23 @@ func TestDisplayFrame(t *testing.T) {
 	}
 }
 
+// A style that changes under the same text is a change of the screen.
+func TestDisplayStyleChange(t *testing.T) {
+	red, plain := screen.NewFrame(7, 1), screen.NewFrame(7, 1)
+	red.Text(0, 0, "Delete?", "\x1b[48;2;255;0;0m")
+	plain.Text(0, 0, "Delete?", "")
+	e := show(t, red)
+	if got := e.cells[0].style; got != "48;2;255;0;0" {
+		t.Errorf("style %q, want red", got)
+	}
+	if err := plain.Flush(e, red); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.cells[0].style; got != "" {
+		t.Errorf("style %q, want the default", got)
+	}
+}
+
 // randomDraw changes f with the calls that an app uses.
 func randomDraw(r *rand.Rand, f *screen.Frame) {
 	chars := []string{"a", "b", " ", "~"}
@@ -69,7 +86,7 @@ func randomDraw(r *rand.Rand, f *screen.Frame) {
 		chars = append(chars, ch)
 	}
 	slices.Sort(chars) // the order of a map is not the same in each run
-	styles := []string{"", "\x1b[1m", "\x1b[7m", "\x1b[38;5;3m"}
+	styles := []string{"", "\x1b[1m", "\x1b[7m", "\x1b[38;5;0m", "\x1b[1;48;2;255;0;0m"}
 	links := []string{"", "https://x.org/1", "https://x.org/2"}
 	sgr := styles[r.Intn(len(styles))]
 	x, y := r.Intn(f.Cols+2)-2, r.Intn(f.Rows)
@@ -120,8 +137,8 @@ func TestDisplayUpdatesMatchFullRedraw(t *testing.T) {
 				if want == "" && !c.Cont {
 					want = " "
 				}
-				if got := full.cells[i]; got.ch != want || got.cont != c.Cont {
-					t.Fatalf("seed %d, step %d: cell %d,%d shows %q, want %q, on the screen:\n%s", seed, step, i%cols, i/cols, got.ch, want, full.text())
+				if got := full.cells[i]; got.ch != want || got.cont != c.Cont || !c.Cont && got.style != strings.TrimSuffix(strings.TrimPrefix(c.SGR, "\x1b["), "m") {
+					t.Fatalf("seed %d, step %d: cell %d,%d shows %+v, want %+v, on the screen:\n%s", seed, step, i%cols, i/cols, got, c, full.text())
 				}
 			}
 			if updated.visible != f.Cursor.Visible {
