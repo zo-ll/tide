@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"strings"
 	"unicode"
 
 	"github.com/zo-ll/tide/input"
@@ -10,20 +11,19 @@ import (
 
 // Prompt is a one-line text input.
 type Prompt struct {
-	Title, Label string
-	text         []rune
-	cursor       int
+	Title, Label  string
+	before, after string // the text on each side of the cursor
 }
 
 // NewPrompt returns a prompt with initial text and the cursor at its end.
 func NewPrompt(title, label, initial string) *Prompt {
-	t := []rune(initial)
-	return &Prompt{Title: title, Label: label, text: t, cursor: len(t)}
+	return &Prompt{Title: title, Label: label, before: initial}
 }
 
 // Key handles a key. When done, ok tells whether the user confirmed; Text
 // returns the text. As in readline, Ctrl+U deletes the text before the
-// cursor and Ctrl+W deletes the word before the cursor.
+// cursor and Ctrl+W deletes the word before the cursor. The arrows and
+// Backspace take a character of several runes as one, as text.Grapheme does.
 func (p *Prompt) Key(k input.Key) (done, ok bool) {
 	switch {
 	case k.Name == input.KeyEnter:
@@ -31,55 +31,45 @@ func (p *Prompt) Key(k input.Key) (done, ok bool) {
 	case k.Name == input.KeyEscape || k.Mods&input.ModCtrl != 0 && k.Rune == 'c':
 		return true, false
 	case k.Name == input.KeyLeft:
-		p.cursor = max(p.cursor-1, 0)
+		rest, ch := cutLast(p.before)
+		p.before, p.after = rest, ch+p.after
 	case k.Name == input.KeyRight:
-		p.cursor = min(p.cursor+1, len(p.text))
+		ch, _ := text.Grapheme(p.after)
+		p.before, p.after = p.before+ch, p.after[len(ch):]
 	case k.Name == input.KeyHome || k.Mods&input.ModCtrl != 0 && k.Rune == 'a':
-		p.cursor = 0
+		p.before, p.after = "", p.Text()
 	case k.Name == input.KeyEnd || k.Mods&input.ModCtrl != 0 && k.Rune == 'e':
-		p.cursor = len(p.text)
+		p.before, p.after = p.Text(), ""
 	case k.Mods == input.ModCtrl && k.Rune == 'u':
-		p.text = p.text[p.cursor:]
-		p.cursor = 0
+		p.before = ""
 	case k.Mods == input.ModCtrl && k.Rune == 'w':
-		i := p.cursor
-		for i > 0 && unicode.IsSpace(p.text[i-1]) {
-			i--
-		}
-		for i > 0 && !unicode.IsSpace(p.text[i-1]) {
-			i--
-		}
-		p.text = append(p.text[:i], p.text[p.cursor:]...)
-		p.cursor = i
+		s := strings.TrimRightFunc(p.before, unicode.IsSpace)
+		p.before = strings.TrimRightFunc(s, func(r rune) bool { return !unicode.IsSpace(r) })
 	case k.Name == input.KeyBackspace:
-		if p.cursor > 0 {
-			p.text = append(p.text[:p.cursor-1], p.text[p.cursor:]...)
-			p.cursor--
-		}
+		p.before, _ = cutLast(p.before)
 	case k.Text() != "":
-		r := []rune(k.Text())
-		p.text = append(p.text[:p.cursor], append(r, p.text[p.cursor:]...)...)
-		p.cursor += len(r)
+		p.before += k.Text()
 	}
 	return false, false
 }
 
 // Text returns the text typed so far.
-func (p *Prompt) Text() string { return string(p.text) }
+func (p *Prompt) Text() string { return p.before + p.after }
 
 // Draw draws the prompt in the middle of f and places the cursor in it. A
 // text wider than the field scrolls, so the cursor stays in view.
 func (p *Prompt) Draw(f *screen.Frame) {
 	x, y, w, _ := modalBox(f, 80, 3, p.Title)
 	field := w - text.DisplayWidth(p.Label) - 1 // the cursor may sit after the text
-	start := 0
-	for start < p.cursor && text.DisplayWidth(string(p.text[start:p.cursor])) > field {
-		start++
+	before := p.before
+	for before != "" && text.DisplayWidth(before) > field {
+		ch, _ := text.Grapheme(before)
+		before = before[len(ch):]
 	}
 	tx := f.Text(x, y, fit(p.Label, w), "")
-	f.Text(tx, y, fit(string(p.text[start:]), max(field, 0)), "")
+	f.Text(tx, y, fit(before+p.after, max(field, 0)), "")
 	f.Text(x, y+2, fit("Enter confirms, Esc cancels", w), "")
 	if field > 0 {
-		f.Cursor = screen.Cursor{Visible: true, X: tx + text.DisplayWidth(string(p.text[start:p.cursor])), Y: y, Shape: screen.CursorBar}
+		f.Cursor = screen.Cursor{Visible: true, X: tx + text.DisplayWidth(before), Y: y, Shape: screen.CursorBar}
 	}
 }

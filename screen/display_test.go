@@ -90,6 +90,50 @@ func TestDisplayEmojiAndMarks(t *testing.T) {
 	}
 }
 
+func TestDisplaySequences(t *testing.T) {
+	f := screen.NewFrame(14, 1)
+	f.Text(0, 0, family+"a"+thumb+"b"+heart+flag+keycap+"c", "")
+	wantScreen(t, show(t, f), family+"a"+thumb+"b"+heart+flag+keycap+"c")
+	for i, ch := range []string{family, "", "a", thumb, "", "b", heart, "", flag, "", keycap, "", "c", ""} {
+		if got := f.At(i, 0).Ch; got != ch {
+			t.Errorf("cell %d has %+q, want %+q", i, got, ch)
+		}
+	}
+	// A sequence that does not fit is dropped as a whole.
+	g := screen.NewFrame(3, 1)
+	if end := g.Text(0, 0, "ab"+family, ""); end != 2 || g.At(2, 0).Ch != "" {
+		t.Errorf("end %d, last cell %+q", end, g.At(2, 0).Ch)
+	}
+}
+
+// In a terminal that draws each rune of a sequence on its own, the text after
+// the sequence and the other rows stay in their place.
+func TestDisplaySequencesInATerminalWithoutThem(t *testing.T) {
+	for _, ch := range sequences {
+		f := screen.NewFrame(10, 2)
+		f.Text(0, 0, ch+"abcdef", "")
+		f.Text(8, 0, ch, "") // at the end of the row
+		f.Text(0, 1, "next row", "")
+		e := newEmulator(t, 10, 2)
+		e.runes = true
+		for _, prev := range []*screen.Frame{nil, screen.NewFrame(10, 2)} {
+			if prev != nil {
+				copy(prev.Cells[10:], f.Cells[10:]) // only the first row changed
+			}
+			if err := f.Flush(e, prev); err != nil {
+				t.Fatal(err)
+			}
+			rows := strings.Split(e.text(), "\n")
+			if !strings.Contains(rows[0], "abcdef") || e.cells[2].ch != "a" || e.cells[7].ch != "f" || rows[1] != "next row" {
+				t.Errorf("%+q: the screen is\n%s", ch, e.text())
+			}
+			if strings.Contains(rows[0], "#") {
+				t.Errorf("%+q: old text stayed on the screen:\n%s", ch, e.text())
+			}
+		}
+	}
+}
+
 // randomDraw changes f with the calls that an app uses.
 func randomDraw(r *rand.Rand, f *screen.Frame) {
 	chars := []string{"a", "b", " ", "~"}

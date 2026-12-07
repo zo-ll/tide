@@ -13,15 +13,34 @@ import (
 
 // WriteClipped moves to (row,col), clears the line, and writes s clipped to
 // width display cells. It is the shared primitive for frame-based rendering
-// where every cell is painted at an absolute position.
+// where every cell is painted at an absolute position. Some terminals draw each
+// rune of an emoji sequence on its own, so WriteClipped counts the cells of all
+// its runes: s does not go past width in any terminal.
 func WriteClipped(w io.Writer, row, col, width int, s string) {
 	term.MoveTo(w, row, col)
 	term.ClearLine(w)
-	runes := []rune(s)
-	for len(runes) > 0 && text.DisplayWidth(string(runes)) > width {
-		runes = runes[:len(runes)-1]
+	s = string([]rune(s)) // invalid bytes become U+FFFD
+	end := 0
+	for end < len(s) {
+		ch, _ := text.Grapheme(s[end:])
+		if width -= maxWidth(ch); width < 0 {
+			break
+		}
+		end += len(ch)
 	}
-	_, _ = io.WriteString(w, string(runes))
+	_, _ = io.WriteString(w, s[:end])
+}
+
+// maxWidth returns the number of cells that s takes at most: for each character,
+// as one character or rune by rune. WriteClipped clips with it.
+func maxWidth(s string) int {
+	w := 0
+	for s != "" {
+		ch, cells := text.Grapheme(s)
+		w += max(cells, runeWidths(ch))
+		s = s[len(ch):]
+	}
+	return w
 }
 
 // DrawBox draws a bordered modal frame with a title on the top border.
@@ -55,8 +74,8 @@ func DrawBox(w io.Writer, top, left, width, height int, title string) {
 func HeaderLine(w io.Writer, left, right string, width int, row, col int) {
 	gap := 2
 	line := left
-	room := width - text.DisplayWidth(left) - text.DisplayWidth(right) - gap
-	if room > 0 {
+	room := width - maxWidth(left) - maxWidth(right) - gap
+	if room >= 0 {
 		line = left + strings.Repeat(" ", room) + "  " + right
 	}
 	WriteClipped(w, row, col, width, line)

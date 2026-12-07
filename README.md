@@ -20,7 +20,7 @@ belong in the app; tide stays the small terminal surface underneath.
 | [`input`](input) | `Input`: an async byte reader; `Events` and `Decode`: `Key`, `Mouse`, paste and `Color` events |
 | [`screen`](screen) | `Frame`: a cell grid that writes only changed rows; `Viewport`: a scroll window; direct draw helpers |
 | [`widget`](widget) | `Picker`, `Prompt`, `Confirm` and `Spinner` |
-| [`text`](text) | `DisplayWidth`, `Wrap` and `WrapPlain` |
+| [`text`](text) | `DisplayWidth`, `Wrap`, `WrapPlain`, `Clip` and `Grapheme` |
 
 `text` and `input` import no other tide package. `term` does not either.
 `screen` uses `term` and `text`, and `widget` uses `input`, `screen` and
@@ -58,8 +58,9 @@ belong in the app; tide stays the small terminal surface underneath.
   your event loop (`Key`) and draw over your frame (`Draw`); and `Spinner`
   (caller-driven braille progress indicator)
 - **Viewport** — scrollback window with `Scroll` / `Bottom` / `Visible`
-- **Text engine** — `DisplayWidth` and `Wrap` honoring combining marks and
-  East-Asian wide/fullwidth runes
+- **Text engine** — `DisplayWidth`, `Wrap`, `Clip` and `Grapheme`, which take
+  combining marks, East-Asian wide/fullwidth runes and emoji sequences as the
+  characters that the user sees
 
 ## Install
 
