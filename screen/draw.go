@@ -75,7 +75,7 @@ func HeaderLine(w io.Writer, left, right string, width int, row, col int) {
 	gap := 2
 	line := left
 	room := width - maxWidth(left) - maxWidth(right) - gap
-	if room > 0 {
+	if room >= 0 {
 		line = left + strings.Repeat(" ", room) + "  " + right
 	}
 	WriteClipped(w, row, col, width, line)

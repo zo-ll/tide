@@ -64,10 +64,15 @@ func TestWriteClippedSequences(t *testing.T) {
 	}
 }
 
-func TestHeaderLineKeepsTheRightTextAfterASequence(t *testing.T) {
-	var sb strings.Builder
-	HeaderLine(&sb, "Saved 👍🏽", "Esc", 20, 1, 1)
-	if !strings.HasSuffix(sb.String(), "  Esc") {
-		t.Errorf("got %q", sb.String())
+func TestHeaderLineKeepsTheRightTextThatFits(t *testing.T) {
+	for _, c := range []struct {
+		left  string
+		width int
+	}{{"Saved 👍🏽", 20}, {"Saved 👍🏽❤\ufe0f", 17}, {"Saved", 10}} { // the last two fit exactly
+		var sb strings.Builder
+		HeaderLine(&sb, c.left, "Esc", c.width, 1, 1)
+		if !strings.HasSuffix(sb.String(), "  Esc") {
+			t.Errorf("%q in %d cells: %q", c.left, c.width, sb.String())
+		}
 	}
 }
