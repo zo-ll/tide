@@ -22,13 +22,25 @@ func WriteClipped(w io.Writer, row, col, width int, s string) {
 	s = string([]rune(s)) // invalid bytes become U+FFFD
 	end := 0
 	for end < len(s) {
-		ch, cells := text.Grapheme(s[end:])
-		if width -= max(cells, runeWidths(ch)); width < 0 {
+		ch, _ := text.Grapheme(s[end:])
+		if width -= maxWidth(ch); width < 0 {
 			break
 		}
 		end += len(ch)
 	}
 	_, _ = io.WriteString(w, s[:end])
+}
+
+// maxWidth returns the number of cells that s takes at most: for each character,
+// as one character or rune by rune. WriteClipped clips with it.
+func maxWidth(s string) int {
+	w := 0
+	for s != "" {
+		ch, cells := text.Grapheme(s)
+		w += max(cells, runeWidths(ch))
+		s = s[len(ch):]
+	}
+	return w
 }
 
 // DrawBox draws a bordered modal frame with a title on the top border.
@@ -62,7 +74,7 @@ func DrawBox(w io.Writer, top, left, width, height int, title string) {
 func HeaderLine(w io.Writer, left, right string, width int, row, col int) {
 	gap := 2
 	line := left
-	room := width - text.DisplayWidth(left) - text.DisplayWidth(right) - gap
+	room := width - maxWidth(left) - maxWidth(right) - gap
 	if room > 0 {
 		line = left + strings.Repeat(" ", room) + "  " + right
 	}

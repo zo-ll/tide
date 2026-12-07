@@ -63,3 +63,11 @@ func TestWriteClippedSequences(t *testing.T) {
 		}
 	}
 }
+
+func TestHeaderLineKeepsTheRightTextAfterASequence(t *testing.T) {
+	var sb strings.Builder
+	HeaderLine(&sb, "Saved 👍🏽", "Esc", 20, 1, 1)
+	if !strings.HasSuffix(sb.String(), "  Esc") {
+		t.Errorf("got %q", sb.String())
+	}
+}
