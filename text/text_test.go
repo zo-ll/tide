@@ -42,7 +42,7 @@ func TestRuneWidth(t *testing.T) {
 		want  int
 	}{
 		{"wide", []rune{'✅', '⚡', '❌', '⭐', 0x17000 /* Tangut */, '漢', '한', 'Ａ', '😀', '🚀', 0x1fae9 /* Unicode 16 */}, 2},
-		{"not wide", []rune{'a', 'è', '─', '✓', '❤', 0x1f321, 0x1f5a5, 0x1f800, 0x1f1ee, 'ｱ'}, 1},
+		{"not wide", []rune{'a', 'è', '─', '✓', '❤', '☰' /* wide since Unicode 16 */, 0x1f321, 0x1f5a5, 0x1f800, 0x1f1ee, 'ｱ'}, 1},
 		{"marks", []rune{0x0301, 0x05b0 /* Hebrew */, 0x064b /* Arabic */, 0x0941 /* Devanagari */, 0x20dd, 0x3099}, 0},
 		{"zero width", []rune{0x200b, 0x200c, 0x200d, 0xfe0f}, 0},
 		{"control", []rune{0, '\n', 0x1b, 0x7f, 0x9b}, 0},
@@ -55,5 +55,12 @@ func TestRuneWidth(t *testing.T) {
 				t.Errorf("%s: IsCombining(%U) = %v, want %v", c.name, r, got, want)
 			}
 		}
+	}
+}
+
+func TestWrapKeepsMarksWithTheirLetter(t *testing.T) {
+	lines := Wrap("✅abש\u05b8לו", 5)
+	if len(lines) != 2 || lines[0] != "✅abש\u05b8" || lines[1] != "לו" {
+		t.Fatalf("lines = %+q", lines)
 	}
 }
