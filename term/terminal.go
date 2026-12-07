@@ -58,9 +58,8 @@ func IsTerminal(f *os.File) bool {
 
 // Close turns off all that the methods of t turned on. If t is in the alternate
 // screen, it also shows the cursor and resets its shape, because a fullscreen
-// app changes them. The reset selects the default shape of the terminal; xterm
-// selects a block, also if its configuration has another shape. A second call
-// does nothing.
+// app changes them. The reset is DECSCUSR 0, the default shape of the terminal.
+// For xterm, that is always a blinking block. A second call does nothing.
 func (t *Terminal) Close() error {
 	var err error
 	if t.kitty {
