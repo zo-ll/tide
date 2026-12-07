@@ -29,3 +29,17 @@ func TestThemeReportsEndOnClose(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestFocusReports(t *testing.T) {
+	var sb strings.Builder
+	term := &Terminal{Out: &sb}
+	if err := term.EnableFocusReports(); err != nil {
+		t.Fatal(err)
+	}
+	if err := term.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := sb.String(); got != "\x1b[?1004h\x1b[?1004l" {
+		t.Errorf("got %q", got)
+	}
+}

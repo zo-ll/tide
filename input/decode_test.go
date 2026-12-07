@@ -201,3 +201,10 @@ func TestDecodeAltBracketAndDigit(t *testing.T) {
 		t.Errorf("got %q", s)
 	}
 }
+
+func TestDecodeFocus(t *testing.T) {
+	evs := decodeAll(t, "\x1b[Oa\x1b[I")
+	if len(evs) != 3 || evs[0].Kind != EventFocus || evs[0].Focused || evs[1].Key.Rune != 'a' || evs[2].Kind != EventFocus || !evs[2].Focused {
+		t.Errorf("got %+v", evs)
+	}
+}

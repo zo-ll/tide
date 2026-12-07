@@ -26,6 +26,7 @@ type Terminal struct {
 	drag      bool
 	altScroll bool
 	theme     bool
+	focus     bool
 	size      Size
 	hasSize   bool
 }
@@ -63,6 +64,11 @@ func (t *Terminal) Close() error {
 	}
 	if t.theme {
 		if e := t.DisableThemeReports(); err == nil && e != nil {
+			err = e
+		}
+	}
+	if t.focus {
+		if e := t.DisableFocusReports(); err == nil && e != nil {
 			err = e
 		}
 	}

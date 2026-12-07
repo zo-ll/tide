@@ -212,6 +212,11 @@ func (d *decoder) csi() {
 		return
 	}
 
+	if body == "" && (final == 'I' || final == 'O') {
+		d.out <- Event{Kind: EventFocus, Focused: final == 'I'}
+		return
+	}
+
 	params := strings.Split(body, ";")
 	num := func(i int) int {
 		if i >= len(params) {
