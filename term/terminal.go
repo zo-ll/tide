@@ -55,6 +55,9 @@ func IsTerminal(f *os.File) bool {
 	return (fi.Mode() & os.ModeCharDevice) != 0
 }
 
+// Close turns off all that the methods of t turned on. If t is in the alternate
+// screen, it also shows the cursor and resets its shape, because a fullscreen
+// app changes them. A second call does nothing.
 func (t *Terminal) Close() error {
 	var err error
 	if t.kitty {
@@ -83,6 +86,9 @@ func (t *Terminal) Close() error {
 		}
 	}
 	if t.alt {
+		if _, e := io.WriteString(t.Out, "\x1b[0 q\x1b[?25h"); err == nil && e != nil {
+			err = e
+		}
 		if e := t.LeaveAltScreen(); err == nil && e != nil {
 			err = e
 		}

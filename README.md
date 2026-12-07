@@ -28,7 +28,8 @@ belong in the app; tide stays the small terminal surface underneath.
 
 ## Details
 
-- **Terminal** — raw mode, alternate screen, SGR mouse enable/disable, kitty
+- **Terminal** — `OpenFullscreen` opens the terminal for a fullscreen app, and
+  `Close` restores it, with the cursor. Or control each step: raw mode, alternate screen, SGR mouse enable/disable, kitty
   keyboard protocol (`EnableKittyKeys`, popped again by `Close`), cached
   size refreshed on `SIGWINCH` via `WatchResize`, cursor + style helpers
   (`HideCursor`/`ShowCursor`/`MoveTo`/`ClearLine`/`SetClipboard`/`Dim`/`Warn`/`Command`).
@@ -69,13 +70,22 @@ go get github.com/zo-ll/tide@latest
 ## Usage sketch
 
 ```go
-t, _ := term.Open(in, out)
-t.EnterRaw()
-t.EnterAltScreen()
-t.EnableMouse()
-t.EnableKittyKeys(term.KittyDisambiguate)
+t, err := term.OpenFullscreen(os.Stdin, os.Stdout, term.Fullscreen{
+    Mouse:     true,
+    KittyKeys: term.KittyDisambiguate,
+})
+if err != nil {
+    return err
+}
 defer t.Close()
-defer t.WatchResize(redraw)()
+
+resize := make(chan struct{}, 1)
+defer t.WatchResize(func() {
+    select {
+    case resize <- struct{}{}:
+    default: // a redraw already waits
+    }
+})()
 
 events := input.NewInput(t.In).Events()
 var prev *screen.Frame
