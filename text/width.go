@@ -1,6 +1,10 @@
 // Package text measures and wraps text in terminal cells.
 package text
 
+import "unicode"
+
+//go:generate go run gen.go
+
 // DisplayWidth returns the visible cell width of s, honoring combining marks
 // and East-Asian wide/fullwidth runes.
 func DisplayWidth(s string) int {
@@ -11,51 +15,27 @@ func DisplayWidth(s string) int {
 	return w
 }
 
-// RuneWidth returns the number of cells that r takes: 0, 1 or 2.
+// RuneWidth returns the number of cells that r takes: 2 for a rune with the
+// East Asian Width W or F, which most emoji have, 0 for a control character
+// and for a rune that IsCombining reports, and 1 for all others.
 func RuneWidth(r rune) int {
 	switch {
-	case r == 0:
+	case r < 0x20 || (r >= 0x7f && r < 0xa0):
 		return 0
-	case r < 32 || (r >= 0x7f && r < 0xa0):
-		return 0
+	case r < 0x300: // before the first mark and the first wide rune
+		return 1
 	case IsCombining(r):
 		return 0
-	case isWideRune(r):
+	case unicode.Is(wide, r):
 		return 2
 	default:
 		return 1
 	}
 }
 
-// IsCombining reports whether r joins the character before it.
+// IsCombining reports whether r joins the character before it and takes no
+// cell of its own: a nonspacing or enclosing mark (Mn, Me), which includes
+// the variation selectors, or a zero width space, joiner or non-joiner.
 func IsCombining(r rune) bool {
-	switch {
-	case r >= 0x0300 && r <= 0x036f:
-	case r >= 0x1ab0 && r <= 0x1aff:
-	case r >= 0x1dc0 && r <= 0x1dff:
-	case r >= 0x20d0 && r <= 0x20ff:
-	case r >= 0xfe20 && r <= 0xfe2f:
-	default:
-		return false
-	}
-	return true
-}
-
-func isWideRune(r rune) bool {
-	switch {
-	case r >= 0x1100 && r <= 0x115f:
-	case r >= 0x2329 && r <= 0x232a:
-	case r >= 0x2e80 && r <= 0xa4cf:
-	case r >= 0xac00 && r <= 0xd7a3:
-	case r >= 0xf900 && r <= 0xfaff:
-	case r >= 0xfe10 && r <= 0xfe19:
-	case r >= 0xfe30 && r <= 0xfe6f:
-	case r >= 0xff00 && r <= 0xff60:
-	case r >= 0xffe0 && r <= 0xffe6:
-	case r >= 0x1f300 && r <= 0x1faff:
-	case r >= 0x20000 && r <= 0x3fffd:
-	default:
-		return false
-	}
-	return true
+	return r >= 0x200b && r <= 0x200d || unicode.In(r, unicode.Mn, unicode.Me)
 }

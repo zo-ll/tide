@@ -50,10 +50,7 @@ func wrapLineFromRunes(runes []rune, width int) []string {
 			if isWordSpace(runes[cut]) {
 				lastSpace = cut
 			}
-			cut++
-			if used >= width {
-				break
-			}
+			cut++ // go on when the line is full: marks can follow
 		}
 		if cut >= len(runes) {
 			lines = append(lines, string(runes))

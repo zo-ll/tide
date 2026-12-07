@@ -34,3 +34,33 @@ func TestWrapPlainSplitsParagraphs(t *testing.T) {
 		t.Fatalf("out = %#v", out)
 	}
 }
+
+func TestRuneWidth(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		runes []rune
+		want  int
+	}{
+		{"wide", []rune{'✅', '⚡', '❌', '⭐', 0x17000 /* Tangut */, '漢', '한', 'Ａ', '😀', '🚀', 0x1fae9 /* Unicode 16 */}, 2},
+		{"not wide", []rune{'a', 'è', '─', '✓', '❤', '☰' /* wide since Unicode 16 */, 0x1f321, 0x1f5a5, 0x1f800, 0x1f1ee, 'ｱ'}, 1},
+		{"marks", []rune{0x0301, 0x05b0 /* Hebrew */, 0x064b /* Arabic */, 0x0941 /* Devanagari */, 0x20dd, 0x3099}, 0},
+		{"zero width", []rune{0x200b, 0x200c, 0x200d, 0xfe0f}, 0},
+		{"control", []rune{0, '\n', 0x1b, 0x7f, 0x9b}, 0},
+	} {
+		for _, r := range c.runes {
+			if got := RuneWidth(r); got != c.want {
+				t.Errorf("%s: width of %U is %d, want %d", c.name, r, got, c.want)
+			}
+			if got, want := IsCombining(r), c.want == 0 && c.name != "control"; got != want {
+				t.Errorf("%s: IsCombining(%U) = %v, want %v", c.name, r, got, want)
+			}
+		}
+	}
+}
+
+func TestWrapKeepsMarksWithTheirLetter(t *testing.T) {
+	lines := Wrap("✅abש\u05b8לו", 5)
+	if len(lines) != 2 || lines[0] != "✅abש\u05b8" || lines[1] != "לו" {
+		t.Fatalf("lines = %+q", lines)
+	}
+}
