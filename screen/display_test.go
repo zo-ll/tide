@@ -79,6 +79,17 @@ func TestDisplayStyleChange(t *testing.T) {
 	}
 }
 
+func TestDisplayEmojiAndMarks(t *testing.T) {
+	f := screen.NewFrame(8, 3)
+	f.Text(0, 0, "✅ab⚡c", "")
+	f.Text(0, 1, "🌡ab", "")
+	f.Text(0, 2, "ש\u05b8क\u0941a\u200bb", "")
+	wantScreen(t, show(t, f), "✅ab⚡c", "🌡ab", "ש\u05b8क\u0941a\u200bb")
+	if got := f.At(1, 2).Ch; got != "क\u0941" {
+		t.Errorf("cell 1,2 has %+q", got)
+	}
+}
+
 // randomDraw changes f with the calls that an app uses.
 func randomDraw(r *rand.Rand, f *screen.Frame) {
 	chars := []string{"a", "b", " ", "~"}

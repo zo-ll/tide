@@ -14,6 +14,7 @@ var charWidths = map[string]int{
 	"─": 1, "│": 1, "┌": 1, "┐": 1, "└": 1, "┘": 1,
 	"è": 1, "é": 1,
 	"漢": 2, "字": 2, "界": 2, "한": 2, "Ａ": 2, "😀": 2,
+	"✅": 2, "⚡": 2, "🌡": 1, "ש\u05b8": 1, "क\u0941": 1, "a\u200b": 1,
 }
 
 // emuCell is one cell of the emulator. The right half of a wide character has
