@@ -64,7 +64,7 @@ func (fd *Field) Paste(s string) {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	fd.before += strings.Map(func(r rune) rune {
 		switch {
-		case r == '\n' || r == '\r':
+		case r == '\n' || r == '\r' || r == '\u2028' || r == '\u2029':
 			return ' '
 		case unicode.IsControl(r):
 			return -1
@@ -75,14 +75,20 @@ func (fd *Field) Paste(s string) {
 
 // Draw draws the field in w cells of f from x, y, in style sgr, and returns
 // where the cursor is. Give it to f.Cursor if the field has the focus. A text
-// wider than the field scrolls, so the cursor stays in view.
+// wider than the field scrolls, so the cursor and the character at the cursor
+// stay in view. The right edge of f cuts the field.
 func (fd *Field) Draw(f *screen.Frame, x, y, w int, sgr string) screen.Cursor {
+	w = min(w, f.Cols-x)
 	if w <= 0 {
 		return screen.Cursor{}
 	}
+	_, at := text.Grapheme(fd.after)
+	if at = max(at, 1); at > w { // at least the cursor, also after the text
+		at = 1
+	}
 	before := fd.before
 	width := text.DisplayWidth(before)
-	for width > w-1 { // the cursor can be after the text
+	for width > w-at {
 		ch, cw := text.Grapheme(before)
 		before = before[len(ch):]
 		width -= cw

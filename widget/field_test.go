@@ -46,7 +46,7 @@ func TestFieldKeys(t *testing.T) {
 func TestPaste(t *testing.T) {
 	f := NewField("ad")
 	f.Key(input.Key{Name: input.KeyLeft})
-	f.Paste("b\r\nc\rd\ne\x1b[31m\x07\u009b漢")
+	f.Paste("b\r\nc\rd\u2028e\x1b[31m\x07\u009b漢")
 	if got, want := f.before+"|"+f.after, "ab c d e[31m漢|d"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
@@ -70,6 +70,7 @@ func TestFieldDraw(t *testing.T) {
 		{"abcdefg", "{left}{left}", 5, "bcdef", 4},
 		{"abcdefg", "{home}", 5, "abcde", 0},
 		{"漢字漢字", "", 6, "漢字..", 4},
+		{"漢字漢界", "{left}", 5, "漢界.", 2},
 		{"a漢字", "{home}", 4, "a漢.", 0},
 		{"ab", "", 1, ".", 0},
 	} {
@@ -100,6 +101,11 @@ func TestFieldDraw(t *testing.T) {
 		if f.Cursor.Visible {
 			t.Error("Draw changed the cursor of the frame")
 		}
+	}
+	// The field is wider than the frame, for example after a resize.
+	f := screen.NewFrame(6, 1)
+	if c := NewField("abcdefg").Draw(f, 2, 0, 10, ""); c.X != 5 || f.At(4, 0).Ch != "g" {
+		t.Errorf("cursor %+v, %q before it", c, f.At(4, 0).Ch)
 	}
 	if c := NewField("a").Draw(screen.NewFrame(3, 1), 0, 0, 0, ""); c.Visible {
 		t.Error("a field without cells has a cursor")
