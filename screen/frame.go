@@ -125,33 +125,27 @@ func (f *Frame) Box(x, y, w, h int, sgr string) {
 	f.Set(x+w-1, y+h-1, Cell{Ch: "┘", SGR: sgr})
 }
 
-// Text writes s from x, y in one style and returns the column after it. Wide
-// runes take two cells, combining marks join the cell before them, and text
-// past the right edge is cut off. A wide rune that would not fit is dropped,
-// and so are control characters. A wide rune that the left edge cuts shows as
-// a blank.
+// Text writes s from x, y in one style and returns the column after it. Each
+// character goes to one cell, or to two if it is wide, with all its runes (see
+// text.Grapheme). Text past the right edge is cut off. A wide character that
+// would not fit is dropped, and so are control characters. A wide character
+// that the left edge cuts shows as a blank.
 func (f *Frame) Text(x, y int, s, sgr string) int {
-	last := -1
-	for _, r := range s {
-		w := text.RuneWidth(r)
-		if w == 0 && !text.IsCombining(r) {
-			continue // control characters
-		}
+	s = string([]rune(s)) // invalid bytes become U+FFFD
+	for s != "" {
+		ch, w := text.Grapheme(s)
+		s = s[len(ch):]
 		if w == 0 {
-			if p := f.At(last, y); p != nil {
-				p.Ch += string(r)
-			}
-			continue
+			continue // control characters, and marks without a character
 		}
 		if x+w > f.Cols {
 			break
 		}
-		f.Set(x, y, Cell{Ch: string(r), SGR: sgr})
+		f.Set(x, y, Cell{Ch: ch, SGR: sgr})
 		if w == 2 {
 			// Without its left half, the character is a blank.
 			f.Set(x+1, y, Cell{SGR: sgr, Cont: x >= 0})
 		}
-		last = x
 		x += w
 	}
 	return x
@@ -200,8 +194,14 @@ func (f *Frame) Flush(w io.Writer, prev *Frame) error {
 				writeLink(&sb, c.Link)
 				link = c.Link
 			}
+			cells := 1
+			if next := f.At(x+1, y); next != nil && next.Cont {
+				cells = 2
+			}
 			if c.Ch == "" {
-				sb.WriteByte(' ')
+				sb.WriteString("  "[:cells])
+			} else if sum := runeWidths(c.Ch); sum != cells {
+				f.writeSequence(&sb, x, y, cells, c.Ch, sum)
 			} else {
 				sb.WriteString(c.Ch)
 			}
@@ -217,6 +217,36 @@ func (f *Frame) Flush(w io.Writer, prev *Frame) error {
 	}
 	_, err := io.WriteString(w, sb.String())
 	return err
+}
+
+func runeWidths(s string) int {
+	w := 0
+	for _, r := range s {
+		w += text.RuneWidth(r)
+	}
+	return w
+}
+
+// writeSequence writes a character whose runes, one by one, do not take the
+// cells that it has in the frame. Terminals do not agree on its width: some
+// draw each rune on its own, in sum cells. So writeSequence first blanks the
+// cells of the character, for a terminal that draws less. Then it moves the
+// cursor to the cell after them, so the next cells replace what a terminal
+// draws too much.
+func (f *Frame) writeSequence(sb *strings.Builder, x, y, cells int, ch string, sum int) {
+	moveTo := func(x int) {
+		sb.WriteString("\x1b[" + strconv.Itoa(y+1) + ";" + strconv.Itoa(x+1) + "H")
+	}
+	sb.WriteString("  "[:cells])
+	moveTo(x)
+	if x+sum > f.Cols { // do not let it wrap to the next row
+		sb.WriteString("\x1b[?7l" + ch + "\x1b[?7h")
+	} else {
+		sb.WriteString(ch)
+	}
+	if x+cells < f.Cols {
+		moveTo(x + cells)
+	}
 }
 
 // writeLink starts the hyperlink uri, or ends the last one if uri is empty or

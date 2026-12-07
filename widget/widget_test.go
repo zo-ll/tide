@@ -84,6 +84,26 @@ func TestPrompt(t *testing.T) {
 	}
 }
 
+func TestWidgetsEditWholeCharacters(t *testing.T) {
+	const family = "👨\u200d👩\u200d👧"
+	for script, want := range map[string]string{
+		"{backspace}{enter}":             "a",
+		"{left}x{enter}":                 "ax" + family,
+		"{left}{left}{right}x{enter}":    "ax" + family,
+		"{home}{right}{right}x{enter}":   "a" + family + "x",
+		"{left}{backspace}{end}y{enter}": family + "y",
+	} {
+		p := NewPrompt("t", "", "a"+family)
+		if run(t, p.Key, script); p.Text() != want {
+			t.Errorf("%s: %+q, want %+q", script, p.Text(), want)
+		}
+	}
+	p := &Picker{Items: []string{"a", "b"}}
+	if run(t, p.Key, family+"{backspace}b{enter}"); p.Choice() != "b" {
+		t.Errorf("choice %q", p.Choice())
+	}
+}
+
 func TestPromptIgnoresCtrlAltEdits(t *testing.T) {
 	p := NewPrompt("t", "", "ab cd")
 	for _, r := range "uw" {

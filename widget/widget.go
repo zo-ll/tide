@@ -27,10 +27,16 @@ func modalBox(f *screen.Frame, maxW, rows int, title string) (x, y, w, h int) {
 }
 
 // fit cuts s to at most w display columns.
-func fit(s string, w int) string {
-	r := []rune(s)
-	for len(r) > 0 && text.DisplayWidth(string(r)) > w {
-		r = r[:len(r)-1]
+func fit(s string, w int) string { return text.Clip(s, w) }
+
+// cutLast splits s before its last character, as the user sees it.
+func cutLast(s string) (rest, last string) {
+	i := 0
+	for {
+		ch, _ := text.Grapheme(s[i:])
+		if i+len(ch) == len(s) {
+			return s[:i], ch
+		}
+		i += len(ch)
 	}
-	return string(r)
 }

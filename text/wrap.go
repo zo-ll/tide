@@ -2,8 +2,18 @@ package text
 
 import "strings"
 
-// Wrap wraps one line of text to width display cells.
-func Wrap(text string, width int) []string { return wrapLineFromRunes([]rune(text), width) }
+// Wrap wraps one line of text to width display cells. It cuts no character in
+// two, as Grapheme returns them.
+func Wrap(text string, width int) []string {
+	text = string([]rune(text)) // invalid bytes become U+FFFD
+	var chars []string
+	for text != "" {
+		ch, _ := Grapheme(text)
+		chars = append(chars, ch)
+		text = text[len(ch):]
+	}
+	return wrapLine(chars, width)
+}
 
 // WrapPlain wraps text by paragraph (newline-separated), with each paragraph
 // wrapped to width display cells. Empty paragraphs produce a single blank
@@ -22,50 +32,44 @@ func WrapPlain(text string, width int) []string {
 	return out
 }
 
-func isWordSpace(r rune) bool {
-	return r == ' ' || r == '\t' || r == '\n'
+func isWordSpace(ch string) bool {
+	return ch == " " || ch == "\t" || ch == "\n"
 }
 
-// wrapLineFromRunes wraps runes to width display cells, preferring word
+// wrapLine wraps characters to width display cells, preferring word
 // (whitespace) boundaries and hard-wrapping long words. It backs Wrap and
 // WrapPlain.
-func wrapLineFromRunes(runes []rune, width int) []string {
-	if width <= 1 || len(runes) == 0 {
-		return []string{string(runes)}
+func wrapLine(chars []string, width int) []string {
+	if width <= 1 || len(chars) == 0 {
+		return []string{strings.Join(chars, "")}
 	}
 	var lines []string
-	for len(runes) > 0 {
+	for len(chars) > 0 {
 		used := 0
 		cut := 0
 		lastSpace := -1
-		for cut < len(runes) {
-			rw := RuneWidth(runes[cut])
-			if rw < 0 {
-				rw = 0
-			}
-			if cut > 0 && used+rw > width {
+		for cut < len(chars) {
+			_, w := Grapheme(chars[cut])
+			if cut > 0 && used+w > width {
 				break
 			}
-			used += rw
-			if isWordSpace(runes[cut]) {
+			used += w
+			if isWordSpace(chars[cut]) {
 				lastSpace = cut
 			}
 			cut++ // go on when the line is full: marks can follow
 		}
-		if cut >= len(runes) {
-			lines = append(lines, string(runes))
+		if cut >= len(chars) {
+			lines = append(lines, strings.Join(chars, ""))
 			break
 		}
 		if lastSpace > 0 {
-			lines = append(lines, string(trimRightSpaces(runes[:lastSpace])))
-			runes = trimLeftSpaces(runes[lastSpace+1:])
+			lines = append(lines, strings.Join(trimRightSpaces(chars[:lastSpace]), ""))
+			chars = trimLeftSpaces(chars[lastSpace+1:])
 			continue
 		}
-		if cut == 0 {
-			cut = 1
-		}
-		lines = append(lines, string(runes[:cut]))
-		runes = runes[cut:]
+		lines = append(lines, strings.Join(chars[:cut], ""))
+		chars = chars[cut:]
 	}
 	if len(lines) == 0 {
 		return []string{""}
@@ -73,16 +77,16 @@ func wrapLineFromRunes(runes []rune, width int) []string {
 	return lines
 }
 
-func trimLeftSpaces(runes []rune) []rune {
-	for len(runes) > 0 && isWordSpace(runes[0]) {
-		runes = runes[1:]
+func trimLeftSpaces(chars []string) []string {
+	for len(chars) > 0 && isWordSpace(chars[0]) {
+		chars = chars[1:]
 	}
-	return runes
+	return chars
 }
 
-func trimRightSpaces(runes []rune) []rune {
-	for len(runes) > 0 && isWordSpace(runes[len(runes)-1]) {
-		runes = runes[:len(runes)-1]
+func trimRightSpaces(chars []string) []string {
+	for len(chars) > 0 && isWordSpace(chars[len(chars)-1]) {
+		chars = chars[:len(chars)-1]
 	}
-	return runes
+	return chars
 }

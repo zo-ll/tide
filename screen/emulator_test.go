@@ -15,7 +15,26 @@ var charWidths = map[string]int{
 	"è": 1, "é": 1,
 	"漢": 2, "字": 2, "界": 2, "한": 2, "Ａ": 2, "😀": 2,
 	"✅": 2, "⚡": 2, "🌡": 1, "ש\u05b8": 1, "क\u0941": 1, "a\u200b": 1,
+	family: 2, thumb: 2, heart: 2, flag: 2, keycap: 2,
 }
+
+// partWidths has the parts of the sequences, for a terminal that draws each
+// one on its own.
+var partWidths = map[string]int{
+	"👨": 2, "👩": 2, "👧": 2, "👍": 2, "🏽": 2, "❤": 1, "\U0001f1ee": 1, "\U0001f1f9": 1,
+	"\u200d": 0, "\ufe0f": 0, "\u20e3": 0,
+}
+
+// Characters that are sequences of runes.
+const (
+	family = "👨\u200d👩\u200d👧"
+	thumb  = "👍🏽"
+	heart  = "❤\ufe0f"
+	flag   = "\U0001f1ee\U0001f1f9"
+	keycap = "1\ufe0f\u20e3"
+)
+
+var sequences = []string{family, thumb, heart, flag, keycap}
 
 // emuCell is one cell of the emulator. The right half of a wide character has
 // cont set.
@@ -38,6 +57,10 @@ type emulator struct {
 	link       string
 	visible    bool
 	shape      int
+	noWrap     bool
+	// runes makes a terminal that does not know the sequences, and draws each
+	// of their runes on its own.
+	runes bool
 }
 
 // newEmulator returns a terminal that shows old text in all cells, so a cell
@@ -87,7 +110,11 @@ func (e *emulator) next(s string) (string, int) {
 	if s[0] >= 0x20 && s[0] < 0x7f {
 		best, width = s[:1], 1
 	}
-	for ch, w := range charWidths {
+	widths := charWidths
+	if e.runes {
+		widths = partWidths
+	}
+	for ch, w := range widths {
 		if len(ch) > len(best) && strings.HasPrefix(s, ch) {
 			best, width = ch, w
 		}
@@ -113,6 +140,8 @@ func (e *emulator) csi(params string, final byte) {
 		e.shape = e.num(strings.TrimSuffix(params, " "))
 	case params == "?25" && (final == 'h' || final == 'l'):
 		e.visible = final == 'h'
+	case params == "?7" && (final == 'h' || final == 'l'):
+		e.noWrap = final == 'l'
 	default:
 		e.t.Fatalf("unknown sequence: CSI %q %q", params, final)
 	}
@@ -154,6 +183,20 @@ func (e *emulator) sgr(params string) {
 
 // put writes a character at the cursor.
 func (e *emulator) put(ch string, w int) {
+	if w == 0 { // joins the character before it
+		x := e.x - 1
+		if e.wrap {
+			x = e.x
+		}
+		if x > 0 && e.cells[e.y*e.cols+x].cont {
+			x--
+		}
+		e.cells[e.y*e.cols+x].ch += ch
+		return
+	}
+	if e.noWrap {
+		e.x, e.wrap = min(e.x, e.cols-w), false
+	}
 	if e.wrap || e.x+w > e.cols {
 		e.x, e.wrap = 0, false
 		if e.y++; e.y == e.rows { // scroll

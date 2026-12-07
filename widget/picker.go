@@ -39,9 +39,7 @@ func (p *Picker) Key(k input.Key) (done, ok bool) {
 	case k.Name == input.KeyPageDown:
 		p.idx += 10
 	case k.Name == input.KeyBackspace:
-		if q := []rune(p.query); len(q) > 0 {
-			p.query = string(q[:len(q)-1])
-		}
+		p.query, _ = cutLast(p.query)
 	case k.Text() != "":
 		p.query += k.Text()
 	}

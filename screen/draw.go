@@ -17,11 +17,7 @@ import (
 func WriteClipped(w io.Writer, row, col, width int, s string) {
 	term.MoveTo(w, row, col)
 	term.ClearLine(w)
-	runes := []rune(s)
-	for len(runes) > 0 && text.DisplayWidth(string(runes)) > width {
-		runes = runes[:len(runes)-1]
-	}
-	_, _ = io.WriteString(w, string(runes))
+	_, _ = io.WriteString(w, text.Clip(string([]rune(s)), width)) // invalid bytes become U+FFFD
 }
 
 // DrawBox draws a bordered modal frame with a title on the top border.
