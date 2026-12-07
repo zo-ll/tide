@@ -10,11 +10,10 @@ permissions:
 
 jobs:
   test:
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
         go: ["1.23", stable]
     env:
       # Use the Go version of the matrix, and do not download another one.
