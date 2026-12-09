@@ -26,7 +26,7 @@ type Picker struct {
 // Key handles a key. When done, ok tells whether the user picked an item;
 // Choice returns it.
 func (p *Picker) Key(k input.Key) (done, ok bool) {
-	shown := p.filtered()
+	shown := p.shown()
 	switch {
 	case k.Name == input.KeyEnter:
 		if p.hidden {
@@ -48,16 +48,25 @@ func (p *Picker) Key(k input.Key) (done, ok bool) {
 	case k.Text() != "":
 		p.query += k.Text()
 	}
-	p.idx = min(max(p.idx, 0), max(len(p.filtered())-1, 0))
+	p.shown() // the selection stays on an item that shows
 	return false, false
 }
 
 // Choice returns the selected item, or "" if no item matches the filter.
 func (p *Picker) Choice() string {
-	if shown := p.filtered(); p.idx < len(shown) {
+	if shown := p.shown(); p.idx < len(shown) {
 		return shown[p.idx]
 	}
 	return ""
+}
+
+// shown returns the items to show, and keeps the selection on one of them.
+// The program can change Items and Match at any time, also between two keys,
+// so each use of the list clamps the selection again.
+func (p *Picker) shown() []string {
+	shown := p.filtered()
+	p.idx = min(max(p.idx, 0), max(len(shown)-1, 0))
+	return shown
 }
 
 func (p *Picker) filtered() []string {
@@ -76,7 +85,7 @@ func (p *Picker) filtered() []string {
 
 // Draw draws the picker in the middle of f.
 func (p *Picker) Draw(f *screen.Frame) {
-	shown := p.filtered()
+	shown := p.shown()
 	s := p.Style
 	x, y, w, h := modalBox(f, s, 92, max(len(shown), 1)+2, p.Title)
 	f.Text(x, y, fit("search: "+p.query, w), s.TextSGR)
@@ -85,9 +94,13 @@ func (p *Picker) Draw(f *screen.Frame) {
 		gap = 1
 	}
 	rows := h - gap
-	p.hidden = rows < 1
+	// With no item to show, there is nothing to hide: Enter picks nothing
+	// and ends.
+	p.hidden = rows < 1 && len(shown) > 0
 	if p.hidden {
 		f.Text(x, y, fit("terminal too small", w), s.TextSGR)
+	}
+	if rows < 1 {
 		return
 	}
 	start := max(0, p.idx-rows+1)

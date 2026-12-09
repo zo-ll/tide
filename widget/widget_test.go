@@ -321,3 +321,46 @@ func TestPickerMatch(t *testing.T) {
 		t.Fatalf("without Match: Choice %q, want alpha, the first that contains a", got)
 	}
 }
+
+// When the program changes Items or Match between two keys, the selection
+// moves onto an item that shows: the next draw shows the items, and Enter
+// picks one that exists, or nothing.
+func TestPickerChangedWithoutAKey(t *testing.T) {
+	for _, change := range []func(p *Picker){
+		func(p *Picker) { p.Items = []string{"b1", "b2"} },
+		func(p *Picker) { p.Match = func(_ string, items []string) []string { return items[:1] } },
+		func(p *Picker) { p.Match = func(string, []string) []string { return nil } },
+	} {
+		p := &Picker{Items: []string{"a1", "a2", "a3", "a4", "a5"}}
+		for range 4 {
+			p.Key(input.Key{Name: input.KeyDown})
+		}
+		change(p)
+		f := screen.NewFrame(40, 12)
+		p.Draw(f)
+		drawn := ""
+		for y := 0; y < f.Rows; y++ {
+			for x := 0; x < f.Cols; x++ {
+				drawn += f.At(x, y).Ch
+			}
+		}
+		want := p.Choice()
+		if want != "" && !strings.Contains(drawn, want) {
+			t.Errorf("the selected item %q is not drawn: %q", want, drawn)
+		}
+		done, ok := p.Key(input.Key{Name: input.KeyEnter})
+		if !done || ok != (want != "") || ok && p.Choice() == "" {
+			t.Errorf("Enter: done %v ok %v choice %q", done, ok, p.Choice())
+		}
+	}
+}
+
+// An empty result in a short terminal has no item to hide: Enter ends the
+// picker and picks nothing.
+func TestPickerEmptyInAShortTerminal(t *testing.T) {
+	p := &Picker{Items: []string{"a"}, Match: func(string, []string) []string { return nil }}
+	p.Draw(screen.NewFrame(40, 5))
+	if done, ok := p.Key(input.Key{Name: input.KeyEnter}); !done || ok {
+		t.Fatalf("Enter: done %v ok %v, want done and no pick", done, ok)
+	}
+}
