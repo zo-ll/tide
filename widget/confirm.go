@@ -8,6 +8,7 @@ import (
 // Confirm is a yes/no question. The selection starts on No.
 type Confirm struct {
 	Question string
+	Style    Style
 	yes      bool
 }
 
@@ -30,9 +31,10 @@ func (c *Confirm) Key(k input.Key) (done, yes bool) {
 
 // Draw draws the question in the middle of f.
 func (c *Confirm) Draw(f *screen.Frame) {
-	x, y, w, _ := modalBox(f, 80, 3, "Confirm")
-	f.Text(x, y, fit(c.Question, w), "")
-	yes, no := "\x1b[7m", ""
+	s := c.Style
+	x, y, w, _ := modalBox(f, s, 80, 3, "Confirm")
+	f.Text(x, y, fit(c.Question, w), s.TextSGR)
+	yes, no := s.SelectedSGR, s.TextSGR
 	if !c.yes {
 		yes, no = no, yes
 	}

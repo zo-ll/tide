@@ -2,25 +2,32 @@ package widget
 
 import "testing"
 
+var braille = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+
 func TestSpinnerCyclesAndWraps(t *testing.T) {
-	s := NewSpinner()
-	frames := []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
-	for i := 0; i < len(frames); i++ {
-		if got := s.Tick(); got != string(frames[i]) {
-			t.Fatalf("tick %d = %q, want %q", i, got, string(frames[i]))
+	s := NewSpinner(braille...)
+	for i, want := range braille {
+		if got := s.Tick(); got != want {
+			t.Fatalf("tick %d = %q, want %q", i, got, want)
 		}
 	}
 	// After a full cycle it wraps to the first frame again.
-	if got := s.Tick(); got != string(frames[0]) {
-		t.Fatalf("wrap tick = %q, want %q", got, string(frames[0]))
+	if got := s.Tick(); got != braille[0] {
+		t.Fatalf("wrap tick = %q, want %q", got, braille[0])
 	}
 }
 
-func TestSpinnerFramesAreSingleGlyphs(t *testing.T) {
+// tide has no frames of its own, and the program may change them.
+func TestSpinnerTakesTheFramesOfTheProgram(t *testing.T) {
 	s := NewSpinner()
-	for i := 0; i < 2*len(spinnerFrames); i++ {
-		if got := []rune(s.Tick()); len(got) != 1 {
-			t.Fatalf("tick %d returned %d runes, want 1", i, len(got))
-		}
+	if got := s.Tick(); got != "" {
+		t.Fatalf("no frames: tick = %q", got)
+	}
+	s = NewSpinner("a", "b", "c")
+	s.Tick()
+	s.Tick()
+	s.Frames = []string{"x"}
+	if got := s.Tick(); got != "x" {
+		t.Fatalf("after fewer frames: tick = %q", got)
 	}
 }

@@ -157,7 +157,7 @@ func randomDraw(r *rand.Rand, f *screen.Frame) {
 	case 3:
 		f.Fill(x, y, r.Intn(5), r.Intn(3), screen.Cell{SGR: sgr})
 	case 4:
-		f.Box(x, y, r.Intn(8), r.Intn(5), sgr)
+		f.Box(x, y, r.Intn(8), r.Intn(5), screen.BoxGlyphs{Horizontal: "─", Vertical: "│", TopLeft: "┌", TopRight: "┐", BottomLeft: "└", BottomRight: "┘"}, sgr)
 	}
 	f.Cursor = screen.Cursor{Visible: r.Intn(3) > 0, X: r.Intn(f.Cols), Y: r.Intn(f.Rows), Shape: screen.CursorShape(r.Intn(7))}
 }
@@ -207,7 +207,7 @@ func TestDisplayUpdatesMatchFullRedraw(t *testing.T) {
 }
 
 func TestDisplayPicker(t *testing.T) {
-	p := &widget.Picker{Title: "Open", Items: []string{"alpha", "漢字", "gamma"}}
+	p := &widget.Picker{Title: "Open", Items: []string{"alpha", "漢字", "gamma"}, Style: look}
 	p.Key(input.Key{Name: input.KeyDown})
 	f := screen.NewFrame(24, 9)
 	f.Fill(0, 0, 24, 9, screen.Cell{Ch: "."})
@@ -238,8 +238,15 @@ func TestDisplayPicker(t *testing.T) {
 	}
 }
 
+// look is a style for the tests: tide has none of its own.
+var look = widget.Style{
+	Border: screen.BoxGlyphs{Horizontal: "─", Vertical: "│", TopLeft: "┌", TopRight: "┐", BottomLeft: "└", BottomRight: "┘"},
+	Marker: "  ", SelectedMarker: "> ", SelectedSGR: "\x1b[7m",
+}
+
 func TestDisplayPrompt(t *testing.T) {
 	p := widget.NewPrompt("Rename", "name: ", "漢字b")
+	p.Style = look
 	p.Key(input.Key{Name: input.KeyLeft})
 	f := screen.NewFrame(32, 7)
 	p.Draw(f)
@@ -257,7 +264,7 @@ func TestDisplayPrompt(t *testing.T) {
 }
 
 func TestDisplayConfirm(t *testing.T) {
-	c := &widget.Confirm{Question: "Delete 漢字?"}
+	c := &widget.Confirm{Question: "Delete 漢字?", Style: look}
 	f := screen.NewFrame(24, 7)
 	c.Draw(f)
 	e := show(t, f)

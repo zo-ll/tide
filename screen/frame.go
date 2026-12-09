@@ -104,25 +104,35 @@ func (f *Frame) Fill(x, y, w, h int, c Cell) {
 	}
 }
 
-// Box draws a single-line border on the edge of the rectangle at x, y with
+// BoxGlyphs are the characters of a box border, each one cell wide, such as
+// "─", "│", "╭", "╮", "╰" and "╯". tide has none of its own: the program gives
+// them. An empty glyph draws a blank cell. LeftJoin and RightJoin, such as
+// "├" and "┤", end a line across the box; only DrawBox draws one.
+type BoxGlyphs struct {
+	Horizontal, Vertical                       string
+	TopLeft, TopRight, BottomLeft, BottomRight string
+	LeftJoin, RightJoin                        string
+}
+
+// Box draws a border with glyphs g on the edge of the rectangle at x, y with
 // outer size w, h, in style sgr. It leaves the inside as it is. A box
 // smaller than 2 by 2 draws nothing.
-func (f *Frame) Box(x, y, w, h int, sgr string) {
+func (f *Frame) Box(x, y, w, h int, g BoxGlyphs, sgr string) {
 	if w < 2 || h < 2 {
 		return
 	}
 	for i := x + 1; i < x+w-1; i++ {
-		f.Set(i, y, Cell{Ch: "─", SGR: sgr})
-		f.Set(i, y+h-1, Cell{Ch: "─", SGR: sgr})
+		f.Set(i, y, Cell{Ch: g.Horizontal, SGR: sgr})
+		f.Set(i, y+h-1, Cell{Ch: g.Horizontal, SGR: sgr})
 	}
 	for j := y + 1; j < y+h-1; j++ {
-		f.Set(x, j, Cell{Ch: "│", SGR: sgr})
-		f.Set(x+w-1, j, Cell{Ch: "│", SGR: sgr})
+		f.Set(x, j, Cell{Ch: g.Vertical, SGR: sgr})
+		f.Set(x+w-1, j, Cell{Ch: g.Vertical, SGR: sgr})
 	}
-	f.Set(x, y, Cell{Ch: "┌", SGR: sgr})
-	f.Set(x+w-1, y, Cell{Ch: "┐", SGR: sgr})
-	f.Set(x, y+h-1, Cell{Ch: "└", SGR: sgr})
-	f.Set(x+w-1, y+h-1, Cell{Ch: "┘", SGR: sgr})
+	f.Set(x, y, Cell{Ch: g.TopLeft, SGR: sgr})
+	f.Set(x+w-1, y, Cell{Ch: g.TopRight, SGR: sgr})
+	f.Set(x, y+h-1, Cell{Ch: g.BottomLeft, SGR: sgr})
+	f.Set(x+w-1, y+h-1, Cell{Ch: g.BottomRight, SGR: sgr})
 }
 
 // Text writes s from x, y in one style and returns the column after it. Each

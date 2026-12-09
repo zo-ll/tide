@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"cmp"
 	"strings"
 	"testing"
 
@@ -126,9 +127,16 @@ func TestConfirm(t *testing.T) {
 	}
 }
 
+// look is a style for the tests: tide has none of its own.
+var look = Style{
+	Border: screen.BoxGlyphs{Horizontal: "─", Vertical: "│", TopLeft: "┌", TopRight: "┐", BottomLeft: "└", BottomRight: "┘"},
+	Marker: "  ", SelectedMarker: "> ", SelectedSGR: "\x1b[7m",
+}
+
 func TestWidgetsDrawInTheMiddle(t *testing.T) {
 	f := screen.NewFrame(40, 12)
 	p := NewPrompt("Rename", "name: ", "ab")
+	p.Style = look
 	p.Draw(f)
 	row := ""
 	for x := 0; x < f.Cols; x++ {
@@ -157,9 +165,9 @@ func TestConfirmIgnoresCtrlY(t *testing.T) {
 func TestWidgetTextStaysInsideTheBox(t *testing.T) {
 	long := strings.Repeat("abcdefghij", 10)
 	for _, w := range []interface{ Draw(*screen.Frame) }{
-		NewPrompt("Rename", "name: ", long),
-		&Picker{Title: "t", Items: []string{long}},
-		&Confirm{Question: long},
+		&Prompt{Title: "Rename", Label: "name: ", Style: look, field: *NewField(long)},
+		&Picker{Title: "t", Items: []string{long}, Style: look},
+		&Confirm{Question: long, Style: look},
 	} {
 		f := screen.NewFrame(30, 12)
 		w.Draw(f)
@@ -196,5 +204,73 @@ func TestPickerInAShortTerminal(t *testing.T) {
 	q.Draw(screen.NewFrame(40, 5)) // one inner row: no room for an item
 	if done, _ := q.Key(input.Key{Name: input.KeyEnter}); done {
 		t.Fatal("Enter picked an item that was not shown")
+	}
+}
+
+// tide has no look of its own: with an empty style, a widget draws only its
+// text, with no glyph and no SGR. With a style, it draws each part in it.
+func TestWidgetsTakeTheirStyleFromTheProgram(t *testing.T) {
+	draw := func(s Style) []*screen.Frame {
+		p := NewPrompt("Rename", "name: ", "ab")
+		p.Style = s
+		var frames []*screen.Frame
+		for _, w := range []interface{ Draw(*screen.Frame) }{
+			&Picker{Title: "Open", Items: []string{"one", "two"}, Style: s},
+			p,
+			&Confirm{Question: "close?", Style: s},
+		} {
+			f := screen.NewFrame(40, 12)
+			w.Draw(f)
+			frames = append(frames, f)
+		}
+		return frames
+	}
+	for _, f := range draw(Style{}) {
+		for y := 0; y < f.Rows; y++ {
+			for x := 0; x < f.Cols; x++ {
+				if c := f.At(x, y); c.SGR != "" || strings.ContainsAny(c.Ch, "─│┌┐└┘>") {
+					t.Fatalf("empty style: cell %d,%d is %+v", x, y, *c)
+				}
+			}
+		}
+	}
+	s := Style{
+		Border:    screen.BoxGlyphs{Horizontal: "=", Vertical: "!", TopLeft: "1", TopRight: "2", BottomLeft: "3", BottomRight: "4"},
+		BorderSGR: "B", TitleSGR: "T", TextSGR: "X", FieldSGR: "F",
+		Marker: "- ", SelectedMarker: "* ", SelectedSGR: "S",
+	}
+	text := func(f *screen.Frame, y int) (row string, sgrs []string) {
+		for x := 0; x < f.Cols; x++ {
+			c := f.At(x, y)
+			row += cmp.Or(c.Ch, " ") // one column for each cell
+			sgrs = append(sgrs, c.SGR)
+		}
+		return row, sgrs
+	}
+	find := func(f *screen.Frame, sub string) (x, y int) {
+		for y := 0; y < f.Rows; y++ {
+			if row, _ := text(f, y); strings.Contains(row, sub) {
+				return len([]rune(row[:strings.Index(row, sub)])), y
+			}
+		}
+		t.Fatalf("no %q on the screen", sub)
+		return
+	}
+	frames := draw(s)
+	picker, prompt, confirm := frames[0], frames[1], frames[2]
+	for _, c := range []struct {
+		f    *screen.Frame
+		sub  string
+		want string
+	}{
+		{picker, "1=", "B"}, {picker, "Open", "T"}, {picker, "search:", "X"},
+		{picker, "* one", "S"}, {picker, "- two", "X"},
+		{prompt, "name:", "X"}, {prompt, "ab", "F"},
+		{confirm, "close?", "X"}, {confirm, "No", "S"}, {confirm, "Yes", "X"},
+	} {
+		x, y := find(c.f, c.sub)
+		if got := c.f.At(x, y).SGR; got != c.want {
+			t.Errorf("%q has the SGR %q, want %q", c.sub, got, c.want)
+		}
 	}
 }
