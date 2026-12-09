@@ -88,7 +88,7 @@ func TestFrameFlushPlacesCursor(t *testing.T) {
 func TestFrameBox(t *testing.T) {
 	f := NewFrame(5, 4)
 	f.Set(2, 1, Cell{Ch: "x"})
-	f.Box(0, 0, 4, 3, "")
+	f.Box(0, 0, 4, 3, BoxGlyphs{Horizontal: "─", Vertical: "│", TopLeft: "┌", TopRight: "┐", BottomLeft: "└", BottomRight: "┘"}, "")
 	var rows []string
 	for y := 0; y < f.Rows; y++ {
 		row := ""
@@ -105,7 +105,7 @@ func TestFrameBox(t *testing.T) {
 	if strings.Join(rows, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("got\n%s", strings.Join(rows, "\n"))
 	}
-	NewFrame(2, 2).Box(1, 1, 1, 5, "") // too small, partly outside: no panic
+	NewFrame(2, 2).Box(1, 1, 1, 5, BoxGlyphs{}, "") // too small, partly outside: no panic
 }
 
 // Writing over either half of a wide character blanks the other half, so

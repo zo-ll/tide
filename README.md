@@ -32,7 +32,7 @@ belong in the app; tide stays the small terminal surface underneath.
   `Close` restores it, with the cursor. Or control each step: raw mode, alternate screen, SGR mouse enable/disable, kitty
   keyboard protocol (`EnableKittyKeys`, popped again by `Close`), cached
   size refreshed on `SIGWINCH` via `WatchResize`, cursor + style helpers
-  (`HideCursor`/`ShowCursor`/`MoveTo`/`ClearLine`/`SetClipboard`/`Dim`/`Warn`/`Command`).
+  (`HideCursor`/`ShowCursor`/`MoveTo`/`ClearLine`/`SetClipboard`).
   Terminal control uses direct `syscall` ioctls on Linux and an `stty`
   fallback elsewhere (build-tagged, no external deps)
 - **Style helpers** — synchronized (tear-free) output with `BeginSync`/`EndSync`,
@@ -47,17 +47,18 @@ belong in the app; tide stays the small terminal surface underneath.
 - **ReadEscape** / **EscapeKind** — deprecated. Use `Input.Events` or
   `Decode`. `ReadEscape` blocks after a lone Escape until the next key
   arrives, and it does not decode most keys
-- **Frame** — a full-screen cell grid (`Set`, `Fill`, `Box`, width-aware `Text`) whose
+- **Frame** — a full-screen cell grid (`Set`, `Fill`, `Box` with the glyphs
+  that you give, width-aware `Text`) whose
   `Flush` writes only the rows that changed since the previous frame, then
   places the cursor as `Frame.Cursor` says (position and shape)
 - **Draw helpers** — `WriteClipped` (move + clear-line + display-width-clipped
-  write), `DrawBox` (titled bordered modal frame), `WrapPlain` (paragraph-aware
+  write), `DrawBox` (titled bordered modal frame, with your glyphs), `WrapPlain` (paragraph-aware
   wrap), `HeaderLine` (two-column status/help row)
 - **Widgets** — `Picker` (searchable scrollable list), `Prompt` (one-line
   text input) and `Confirm` (yes/no question): modals that take keys from
   your event loop (`Key`) and draw over your frame (`Draw`); `Field`, the text
   input of `Prompt` at any position in your own layout; and `Spinner`
-  (caller-driven braille progress indicator)
+  (caller-driven progress indicator, with your frames)
 - **Viewport** — scrollback window with `Scroll` / `Bottom` / `Visible`
 - **Text engine** — `DisplayWidth`, `Wrap`, `Clip` and `Grapheme`, which take
   combining marks, East-Asian wide/fullwidth runes and emoji sequences as the
@@ -109,7 +110,7 @@ for {
 }
 
 // modal: keep it while it is open
-picker := &widget.Picker{Title: "choose", Items: items}
+picker := &widget.Picker{Title: "choose", Items: items, Style: style} // see below
 // on each key event:
 if done, ok := picker.Key(ev.Key); done {
     if ok {
@@ -120,6 +121,29 @@ if done, ok := picker.Key(ev.Key); done {
 // when drawing, after your own content:
 picker.Draw(f)
 ```
+
+## No look of its own
+
+tide gives the parts, and your program gives the look. tide holds no color,
+attribute, box glyph or spinner frame, and has no default style: a field that
+you leave empty draws nothing extra. A modal widget takes a `widget.Style`:
+
+```go
+style := widget.Style{
+    Border: screen.BoxGlyphs{
+        Horizontal: "─", Vertical: "│",
+        TopLeft: "╭", TopRight: "╮", BottomLeft: "╰", BottomRight: "╯",
+    },
+    BorderSGR:      "\x1b[38;5;240m",
+    Marker:         "  ",
+    SelectedMarker: "> ",
+    SelectedSGR:    "\x1b[7m",
+}
+picker := &widget.Picker{Title: "choose", Items: items, Style: style}
+spinner := widget.NewSpinner("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")
+```
+
+You can change `Style` or `Frames` at any time; the next draw uses them.
 
 ## Key inspector
 

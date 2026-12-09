@@ -54,7 +54,3 @@ func Hyperlink(url, text string) string {
 	}
 	return "\x1b]8;;" + url + "\x1b\\" + text + "\x1b]8;;\x1b\\"
 }
-
-func Dim(text string) string     { return "\x1b[2m" + text + "\x1b[0m" }
-func Warn(text string) string    { return "\x1b[33m" + text + "\x1b[0m" }
-func Command(text string) string { return "\x1b[36m" + text + "\x1b[0m" }

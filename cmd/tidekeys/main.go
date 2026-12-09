@@ -120,13 +120,22 @@ func (a *app) input(raw string) (stop bool) {
 		case ev.Key.String() == "f2":
 			a.kitty = !a.kitty
 		case ev.Key.String() == "ctrl+c":
-			a.quit = &widget.Confirm{Question: "Stop tidekeys?"}
+			a.quit = &widget.Confirm{Question: "Stop tidekeys?", Style: questionStyle}
 		}
 	}
 	if n := len(a.lines) - maxLines; n > 0 {
 		a.lines = a.lines[n:]
 	}
 	return false
+}
+
+// questionStyle is the look of the question: tide has none of its own.
+var questionStyle = widget.Style{
+	Border: screen.BoxGlyphs{
+		Horizontal: "─", Vertical: "│",
+		TopLeft: "┌", TopRight: "┐", BottomLeft: "└", BottomRight: "┘",
+	},
+	SelectedSGR: "\x1b[7m",
 }
 
 func (a *app) draw(f *screen.Frame) {

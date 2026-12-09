@@ -43,30 +43,35 @@ func maxWidth(s string) int {
 	return w
 }
 
-// DrawBox draws a bordered modal frame with a title on the top border.
+// DrawBox draws a bordered modal frame with glyphs g and a title row under
+// the top border, then a line across the box. An empty glyph draws a space.
 // top/left are the corner coordinates, width/height the outer dimensions.
 // The interior is not cleared row-by-row; callers fill content rows with
 // WriteClipped. height must be >= 4 to fit top border, title/subtitle, a
 // separator, at least one content row, and a bottom border.
-func DrawBox(w io.Writer, top, left, width, height int, title string) {
+func DrawBox(w io.Writer, top, left, width, height int, title string, g BoxGlyphs) {
 	if width < 6 {
 		width = 6
 	}
 	if height < 4 {
 		height = 4
 	}
-	border := "+" + strings.Repeat("-", width-2) + "+"
-	WriteClipped(w, top, left, width, border)
-	if title != "" {
-		WriteClipped(w, top+1, left, width, "| "+title)
-	} else {
-		WriteClipped(w, top+1, left, width, "|")
+	or := func(s string) string {
+		if s == "" {
+			return " "
+		}
+		return s
 	}
-	WriteClipped(w, top+2, left, width, "+"+strings.Repeat("-", width-2)+"+")
+	line := func(l, r string) string {
+		return or(l) + strings.Repeat(or(g.Horizontal), width-2) + or(r)
+	}
+	WriteClipped(w, top, left, width, line(g.TopLeft, g.TopRight))
+	WriteClipped(w, top+1, left, width, strings.TrimRight(or(g.Vertical)+" "+title, " "))
+	WriteClipped(w, top+2, left, width, line(g.LeftJoin, g.RightJoin))
 	for r := top + 3; r < top+height-1; r++ {
-		WriteClipped(w, r, left, width, "|")
+		WriteClipped(w, r, left, width, or(g.Vertical))
 	}
-	WriteClipped(w, top+height-1, left, width, border)
+	WriteClipped(w, top+height-1, left, width, line(g.BottomLeft, g.BottomRight))
 }
 
 // HeaderLine writes a two-column "left  right" help/status line padded to

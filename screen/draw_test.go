@@ -22,7 +22,7 @@ func (w *simpleWriter) Write(p []byte) (int, error) {
 
 func TestDrawBoxEmitsBorders(t *testing.T) {
 	var b strings.Builder
-	DrawBox(&b, 1, 1, 10, 5, "title")
+	DrawBox(&b, 1, 1, 10, 5, "title", BoxGlyphs{Horizontal: "-", Vertical: "|", TopLeft: "+", TopRight: "+", BottomLeft: "+", BottomRight: "+", LeftJoin: "+", RightJoin: "+"})
 	got := b.String()
 	if !strings.Contains(got, "+--------+") {
 		t.Fatalf("missing top border: %q", got)

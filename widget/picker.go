@@ -11,6 +11,7 @@ import (
 type Picker struct {
 	Title string
 	Items []string
+	Style Style
 	query string
 	idx   int
 	// hidden: the last Draw had no room for an item, so Enter picks
@@ -69,8 +70,9 @@ func (p *Picker) filtered() []string {
 // Draw draws the picker in the middle of f.
 func (p *Picker) Draw(f *screen.Frame) {
 	shown := p.filtered()
-	x, y, w, h := modalBox(f, 92, max(len(shown), 1)+2, p.Title)
-	f.Text(x, y, fit("search: "+p.query, w), "")
+	s := p.Style
+	x, y, w, h := modalBox(f, s, 92, max(len(shown), 1)+2, p.Title)
+	f.Text(x, y, fit("search: "+p.query, w), s.TextSGR)
 	gap := 2 // a blank row under the search field, when there is room
 	if h < 3 {
 		gap = 1
@@ -78,17 +80,17 @@ func (p *Picker) Draw(f *screen.Frame) {
 	rows := h - gap
 	p.hidden = rows < 1
 	if p.hidden {
-		f.Text(x, y, fit("terminal too small", w), "")
+		f.Text(x, y, fit("terminal too small", w), s.TextSGR)
 		return
 	}
 	start := max(0, p.idx-rows+1)
 	for i := 0; i < rows && start+i < len(shown); i++ {
-		marker, sgr := "  ", ""
+		marker, sgr := s.Marker, s.TextSGR
 		if start+i == p.idx {
-			marker, sgr = "> ", "\x1b[7m"
+			marker, sgr = s.SelectedMarker, s.SelectedSGR
 		}
 		end := f.Text(x, y+gap+i, fit(marker+shown[start+i], w), sgr)
-		for ; end < x+w && sgr != ""; end++ {
+		for ; end < x+w && sgr != s.TextSGR; end++ { // the selected line is one bar
 			f.Set(end, y+gap+i, screen.Cell{SGR: sgr})
 		}
 	}

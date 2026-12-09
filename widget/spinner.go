@@ -5,20 +5,25 @@ package widget
 // render and writing the returned frame wherever it likes (e.g. via
 // WriteClipped at a fixed row/col). This keeps animation tied to the app's own
 // event loop rather than a background ticker.
+//
+// tide has no frames of its own: the program gives them, such as the braille
+// cycle "⠋", "⠙", "⠹", ... With no frames, Tick returns "".
 type Spinner struct {
-	pos int
+	Frames []string
+	pos    int
 }
 
-// spinnerFrames is the braille cycle rendered one glyph per Tick.
-var spinnerFrames = []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
+// NewSpinner returns a spinner with the given frames, positioned at the first.
+func NewSpinner(frames ...string) *Spinner { return &Spinner{Frames: frames} }
 
-// NewSpinner returns a spinner positioned at the first frame.
-func NewSpinner() *Spinner { return &Spinner{} }
-
-// Tick returns the current frame glyph and advances to the next, wrapping
-// around at the end of the cycle.
+// Tick returns the current frame and advances to the next, wrapping around
+// at the end of the cycle.
 func (s *Spinner) Tick() string {
-	frame := spinnerFrames[s.pos]
-	s.pos = (s.pos + 1) % len(spinnerFrames)
-	return string(frame)
+	if len(s.Frames) == 0 {
+		return ""
+	}
+	s.pos %= len(s.Frames) // the program may have changed the frames
+	frame := s.Frames[s.pos]
+	s.pos = (s.pos + 1) % len(s.Frames)
+	return frame
 }

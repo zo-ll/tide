@@ -8,6 +8,7 @@ import (
 // Prompt is a one-line text input in a box: a Field with a title and a label.
 type Prompt struct {
 	Title, Label string
+	Style        Style
 	field        Field
 }
 
@@ -39,10 +40,11 @@ func (p *Prompt) Text() string { return p.field.Text() }
 // Draw draws the prompt in the middle of f and places the cursor in it. A
 // text wider than the field scrolls, so the cursor stays in view.
 func (p *Prompt) Draw(f *screen.Frame) {
-	x, y, w, _ := modalBox(f, 80, 3, p.Title)
-	tx := f.Text(x, y, fit(p.Label, w), "")
-	if c := p.field.Draw(f, tx, y, x+w-tx, ""); c.Visible {
+	s := p.Style
+	x, y, w, _ := modalBox(f, s, 80, 3, p.Title)
+	tx := f.Text(x, y, fit(p.Label, w), s.TextSGR)
+	if c := p.field.Draw(f, tx, y, x+w-tx, s.FieldSGR); c.Visible {
 		f.Cursor = c
 	}
-	f.Text(x, y+2, fit("Enter confirms, Esc cancels", w), "")
+	f.Text(x, y+2, fit("Enter confirms, Esc cancels", w), s.TextSGR)
 }
