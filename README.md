@@ -133,6 +133,7 @@ style := widget.Style{
     Border: screen.BoxGlyphs{
         Horizontal: "─", Vertical: "│",
         TopLeft: "╭", TopRight: "╮", BottomLeft: "╰", BottomRight: "╯",
+        LeftJoin: "├", RightJoin: "┤", // for the line across a DrawBox
     },
     BorderSGR:      "\x1b[38;5;240m",
     Marker:         "  ",
