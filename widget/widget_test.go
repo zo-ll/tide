@@ -274,3 +274,50 @@ func TestWidgetsTakeTheirStyleFromTheProgram(t *testing.T) {
 		}
 	}
 }
+
+// The program decides which items a picker shows, and in which order. Keys,
+// Choice and Enter work on what Match returns.
+func TestPickerMatch(t *testing.T) {
+	p := &Picker{Items: []string{"alpha", "beta", "gamma"}}
+	p.Match = func(q string, items []string) []string {
+		if q == "" {
+			return nil // nothing until the user types
+		}
+		var out []string
+		for i := len(items) - 1; i >= 0; i-- { // reversed, and only those with an a
+			if strings.Contains(items[i], q) {
+				out = append(out, items[i])
+			}
+		}
+		return out
+	}
+	if done, ok := p.Key(input.Key{Name: input.KeyEnter}); !done || ok {
+		t.Fatal("Enter with no item picked one")
+	}
+	p = &Picker{Items: p.Items, Match: p.Match}
+	for _, k := range keys("a{down}") {
+		p.Key(k)
+	}
+	if got := p.Choice(); got != "beta" {
+		t.Fatalf("Choice %q, want beta: the second of gamma, beta, alpha", got)
+	}
+	f := screen.NewFrame(40, 12)
+	p.Draw(f)
+	var rows []string
+	for y := 0; y < f.Rows; y++ {
+		row := ""
+		for x := 0; x < f.Cols; x++ {
+			row += cmp.Or(f.At(x, y).Ch, " ")
+		}
+		rows = append(rows, row)
+	}
+	screenText := strings.Join(rows, "\n")
+	if strings.Index(screenText, "gamma") > strings.Index(screenText, "alpha") || !strings.Contains(screenText, "beta") {
+		t.Fatalf("the items are not in the order of Match:\n%s", screenText)
+	}
+	p.Match = nil // the program can change it while the picker is open
+	p.Key(input.Key{Name: input.KeyUp})
+	if got := p.Choice(); got != "alpha" {
+		t.Fatalf("without Match: Choice %q, want alpha, the first that contains a", got)
+	}
+}

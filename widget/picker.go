@@ -12,6 +12,10 @@ type Picker struct {
 	Title string
 	Items []string
 	Style Style
+	// Match returns the items to show for the typed text, in the order to
+	// show them. With Match nil, the picker shows the items that contain the
+	// text, in any case, in their order.
+	Match func(query string, items []string) []string
 	query string
 	idx   int
 	// hidden: the last Draw had no room for an item, so Enter picks
@@ -57,6 +61,9 @@ func (p *Picker) Choice() string {
 }
 
 func (p *Picker) filtered() []string {
+	if p.Match != nil {
+		return p.Match(p.query, p.Items)
+	}
 	q := strings.ToLower(strings.TrimSpace(p.query))
 	var out []string
 	for _, item := range p.Items {
