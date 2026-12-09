@@ -54,7 +54,8 @@ belong in the app; tide stays the small terminal surface underneath.
 - **Draw helpers** — `WriteClipped` (move + clear-line + display-width-clipped
   write), `DrawBox` (titled bordered modal frame, with your glyphs), `WrapPlain` (paragraph-aware
   wrap), `HeaderLine` (two-column status/help row)
-- **Widgets** — `Picker` (searchable scrollable list), `Prompt` (one-line
+- **Widgets** — `Picker` (searchable scrollable list; `Match` lets your program
+  decide which items show for the typed text, and in which order), `Prompt` (one-line
   text input) and `Confirm` (yes/no question): modals that take keys from
   your event loop (`Key`) and draw over your frame (`Draw`); `Field`, the text
   input of `Prompt` at any position in your own layout; and `Spinner`
