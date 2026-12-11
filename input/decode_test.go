@@ -49,6 +49,7 @@ func TestDecodeKeys(t *testing.T) {
 		{"arrows", "\x1b[A\x1bOB\x1b[1;3C\x1b[1;5D", "up down alt+right ctrl+left"},
 		{"tilde keys", "\x1b[3~\x1b[5;2~\x1b[15~", "delete shift+page-up f5"},
 		{"shift tab", "\x1b[Z", "shift+tab"},
+		{"alt+[ and a key", "\x1b[\x1b[D\x1b[\x03\x1b[<3\rx", "left ctrl+c enter x"},
 		{"kitty escape", "\x1b[27u", "escape"},
 		{"kitty alt and ctrl", "\x1b[113;3u\x1b[99;5u\x1b[104;4u", "alt+q ctrl+c shift+alt+h"},
 		{"kitty enter", "\x1b[13;2u", "shift+enter"},
@@ -242,4 +243,25 @@ func TestDecodeSplitSequences(t *testing.T) {
 			t.Errorf("%q: got %v, want %v", parts, got, want)
 		}
 	}
+}
+
+// With EscTimeout 0, a lone Escape comes at once.
+func TestDecodeNoEscTimeout(t *testing.T) {
+	old := EscTimeout
+	EscTimeout = 0
+	src := make(chan byte, 1)
+	evs := Decode(src)
+	src <- 0x1b
+	select {
+	case ev := <-evs:
+		if ev.Key.Name != KeyEscape {
+			t.Errorf("got %v, want escape", ev.Key)
+		}
+	case <-time.After(time.Second):
+		t.Error("no escape")
+	}
+	close(src)
+	for range evs { // the decoder reads EscTimeout until it ends
+	}
+	EscTimeout = old
 }

@@ -15,6 +15,9 @@ var EscTimeout = 25 * time.Millisecond
 // sequence in parts, and the rest of it must not become text.
 const seqTimeout = time.Second
 
+// noTimeout makes next wait until a byte comes.
+const noTimeout time.Duration = -1
+
 // Decode reads bytes from src and returns a channel of input events. It
 // understands legacy keys, xterm modifier sequences, the kitty keyboard
 // protocol's CSI u keys, SGR mouse reports, bracketed paste, and answers about
@@ -33,8 +36,7 @@ type decoder struct {
 	closed bool
 }
 
-// next returns the next byte. It gives up after the time wait, or never if
-// wait is 0.
+// next returns the next byte. It gives up after the time wait.
 func (d *decoder) next(wait time.Duration) (byte, bool) {
 	if len(d.buf) > 0 {
 		b := d.buf[0]
@@ -44,7 +46,7 @@ func (d *decoder) next(wait time.Duration) (byte, bool) {
 	if d.closed {
 		return 0, false
 	}
-	if wait == 0 {
+	if wait == noTimeout {
 		b, ok := <-d.in
 		d.closed = !ok
 		return b, ok
@@ -69,7 +71,7 @@ func (d *decoder) next(wait time.Duration) (byte, bool) {
 func (d *decoder) run() {
 	defer close(d.out)
 	for {
-		b, ok := d.next(0)
+		b, ok := d.next(noTimeout)
 		if !ok {
 			return
 		}
@@ -197,6 +199,10 @@ func (d *decoder) csi() {
 	for len(seq) < 64 {
 		c, ok := d.next(seqTimeout)
 		if !ok {
+			return
+		}
+		if c < 0x20 { // not part of it: a new sequence or key, as after Alt+[
+			d.buf = append([]byte{c}, d.buf...)
 			return
 		}
 		seq = append(seq, c)
@@ -341,7 +347,7 @@ func (d *decoder) paste() {
 	end := "\x1b[201~"
 	var sb []byte
 	for {
-		c, ok := d.next(0)
+		c, ok := d.next(noTimeout)
 		if !ok {
 			break
 		}
