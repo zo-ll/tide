@@ -28,11 +28,11 @@ func NewInput(f *os.File) *Input {
 }
 
 func (in *Input) pump() {
-	var buf [1]byte
+	var buf [256]byte // whole, a sequence does not wait for a second read
 	for {
 		n, err := in.file.Read(buf[:])
-		if n > 0 {
-			in.ch <- buf[0]
+		for _, b := range buf[:n] {
+			in.ch <- b
 		}
 		if err != nil {
 			in.err = err

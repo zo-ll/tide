@@ -1,6 +1,7 @@
 package input
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -48,6 +49,7 @@ func TestDecodeKeys(t *testing.T) {
 		{"arrows", "\x1b[A\x1bOB\x1b[1;3C\x1b[1;5D", "up down alt+right ctrl+left"},
 		{"tilde keys", "\x1b[3~\x1b[5;2~\x1b[15~", "delete shift+page-up f5"},
 		{"shift tab", "\x1b[Z", "shift+tab"},
+		{"alt+[ and a key", "\x1b[\x1b[D\x1b[\x03\x1b[\x7f\x1b[漢\x1b[<3\rx", "left ctrl+c backspace 漢 enter x"},
 		{"kitty escape", "\x1b[27u", "escape"},
 		{"kitty alt and ctrl", "\x1b[113;3u\x1b[99;5u\x1b[104;4u", "alt+q ctrl+c shift+alt+h"},
 		{"kitty enter", "\x1b[13;2u", "shift+enter"},
@@ -207,4 +209,80 @@ func TestDecodeFocus(t *testing.T) {
 	if len(evs) != 3 || evs[0].Kind != EventFocus || evs[0].Focused || evs[1].Key.Rune != 'a' || evs[2].Kind != EventFocus || !evs[2].Focused {
 		t.Errorf("got %+v", evs)
 	}
+}
+
+// A terminal or a network can deliver a sequence in parts. The rest of it must
+// not become text.
+func TestDecodeSplitSequences(t *testing.T) {
+	for _, parts := range [][2]string{
+		{"\x1b[", "<35;40;12M"},
+		{"\x1b[<35;4", "0;12M"},
+		{"\x1b[", "I"},
+		{"\x1b[", "dy"}, // shift+left of rxvt gives no event
+		{"\x1b[?99", "7;1n"},
+		{"\x1b[10", "8;5u"},
+		{"\x1b]11;rgb:cc", "cc/cccc/cccc\x1b\\"},
+		{"\x1b]11;rgb:cccc/cccc/cccc\x1b", "\\"},
+		{"\xe6", "\xbc\xa2"},
+	} {
+		want := decodeAll(t, parts[0]+parts[1]+"x")
+		src := make(chan byte, 64)
+		evs := Decode(src)
+		for _, b := range []byte(parts[0]) {
+			src <- b
+		}
+		time.Sleep(3 * EscTimeout)
+		for _, b := range []byte(parts[1] + "x") {
+			src <- b
+		}
+		close(src)
+		var got []Event
+		for ev := range evs {
+			got = append(got, ev)
+		}
+		if len(want) != 2 || !slices.Equal(got, want) {
+			t.Errorf("%q: got %v, want %v", parts, got, want)
+		}
+	}
+}
+
+// Text that the user types a moment after Alt+[ is not part of a sequence.
+func TestDecodeTextAfterAltBracket(t *testing.T) {
+	src := make(chan byte, 8)
+	evs := Decode(src)
+	src <- 0x1b
+	src <- '['
+	time.Sleep(3 * EscTimeout)
+	for _, b := range []byte("ls -") {
+		src <- b
+	}
+	close(src)
+	var got []Event
+	for ev := range evs {
+		got = append(got, ev)
+	}
+	if s := keyStrings(got); s != "l s space -" {
+		t.Errorf("got %q", s)
+	}
+}
+
+// With EscTimeout 0, a lone Escape comes at once.
+func TestDecodeNoEscTimeout(t *testing.T) {
+	old := EscTimeout
+	EscTimeout = 0
+	src := make(chan byte, 1)
+	evs := Decode(src)
+	src <- 0x1b
+	select {
+	case ev := <-evs:
+		if ev.Key.Name != KeyEscape {
+			t.Errorf("got %v, want escape", ev.Key)
+		}
+	case <-time.After(time.Second):
+		t.Error("no escape")
+	}
+	close(src)
+	for range evs { // the decoder reads EscTimeout until it ends
+	}
+	EscTimeout = old
 }
