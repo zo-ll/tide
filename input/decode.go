@@ -206,7 +206,8 @@ func (d *decoder) csi() {
 				return
 			}
 		}
-		start := c == '<' || c == '?' || c >= '0' && c <= '9' || c >= 'A' && c <= 'Z'
+		start := c == '<' || c == '?' || c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' ||
+			c >= 'a' && c <= 'd' // shift+arrow of rxvt
 		if c < 0x20 || c > 0x7e || late && len(seq) == 0 && !start {
 			d.buf = append([]byte{c}, d.buf...)
 			return

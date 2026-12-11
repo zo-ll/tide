@@ -218,6 +218,7 @@ func TestDecodeSplitSequences(t *testing.T) {
 		{"\x1b[", "<35;40;12M"},
 		{"\x1b[<35;4", "0;12M"},
 		{"\x1b[", "I"},
+		{"\x1b[", "dy"}, // shift+left of rxvt gives no event
 		{"\x1b[?99", "7;1n"},
 		{"\x1b[10", "8;5u"},
 		{"\x1b]11;rgb:cc", "cc/cccc/cccc\x1b\\"},
