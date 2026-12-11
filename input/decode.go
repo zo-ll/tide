@@ -10,6 +10,11 @@ import (
 // sequence before it reports a lone Escape key.
 var EscTimeout = 25 * time.Millisecond
 
+// seqTimeout is how long Decode waits for the rest of a sequence when no key
+// can look like its start. A terminal, a pipe or a network can deliver one
+// sequence in parts, and the rest of it must not become text.
+const seqTimeout = time.Second
+
 // Decode reads bytes from src and returns a channel of input events. It
 // understands legacy keys, xterm modifier sequences, the kitty keyboard
 // protocol's CSI u keys, SGR mouse reports, bracketed paste, and answers about
@@ -28,8 +33,9 @@ type decoder struct {
 	closed bool
 }
 
-// next returns the next byte. With wait false, it gives up after EscTimeout.
-func (d *decoder) next(wait bool) (byte, bool) {
+// next returns the next byte. It gives up after the time wait, or never if
+// wait is 0.
+func (d *decoder) next(wait time.Duration) (byte, bool) {
 	if len(d.buf) > 0 {
 		b := d.buf[0]
 		d.buf = d.buf[1:]
@@ -38,18 +44,24 @@ func (d *decoder) next(wait bool) (byte, bool) {
 	if d.closed {
 		return 0, false
 	}
-	if wait {
+	if wait == 0 {
 		b, ok := <-d.in
 		d.closed = !ok
 		return b, ok
 	}
-	t := time.NewTimer(EscTimeout)
+	t := time.NewTimer(wait)
 	defer t.Stop()
 	select {
 	case b, ok := <-d.in:
 		d.closed = !ok
 		return b, ok
 	case <-t.C:
+	}
+	select { // the byte can be there too, if the process did not run for a time
+	case b, ok := <-d.in:
+		d.closed = !ok
+		return b, ok
+	default:
 		return 0, false
 	}
 }
@@ -57,7 +69,7 @@ func (d *decoder) next(wait bool) (byte, bool) {
 func (d *decoder) run() {
 	defer close(d.out)
 	for {
-		b, ok := d.next(true)
+		b, ok := d.next(0)
 		if !ok {
 			return
 		}
@@ -103,7 +115,7 @@ func (d *decoder) byteKey(b byte, m Mods) {
 		}
 		s := []byte{b}
 		for i := 0; i < n; i++ {
-			c, ok := d.next(false)
+			c, ok := d.next(seqTimeout)
 			if !ok {
 				break
 			}
@@ -116,7 +128,7 @@ func (d *decoder) byteKey(b byte, m Mods) {
 }
 
 func (d *decoder) escape() {
-	b, ok := d.next(false)
+	b, ok := d.next(EscTimeout)
 	if !ok {
 		d.key(KeyEscape, 0, 0)
 		return
@@ -125,7 +137,7 @@ func (d *decoder) escape() {
 	case '[':
 		d.csi()
 	case 'O':
-		c, ok := d.next(false)
+		c, ok := d.next(EscTimeout)
 		if !ok {
 			d.key("", 'O', ModAlt)
 			return
@@ -183,7 +195,7 @@ var kittyNames = map[int]string{
 func (d *decoder) csi() {
 	var seq []byte
 	for len(seq) < 64 {
-		c, ok := d.next(false)
+		c, ok := d.next(seqTimeout)
 		if !ok {
 			return
 		}
@@ -255,7 +267,7 @@ const maxOSC = 4096
 func (d *decoder) osc() {
 	var seq []byte
 	for {
-		c, ok := d.next(false)
+		c, ok := d.next(EscTimeout)
 		if ok {
 			seq = append(seq, c)
 		}
@@ -270,12 +282,12 @@ func (d *decoder) osc() {
 		return
 	}
 	for len(seq) < maxOSC {
-		c, ok := d.next(false)
+		c, ok := d.next(seqTimeout)
 		if !ok || c == 0x07 {
 			break
 		}
 		if c == 0x1b {
-			if c, ok := d.next(false); ok && c != '\\' { // not the end: a new sequence
+			if c, ok := d.next(seqTimeout); ok && c != '\\' { // not the end: a new sequence
 				d.buf = append([]byte{0x1b, c}, d.buf...)
 			}
 			break
@@ -329,7 +341,7 @@ func (d *decoder) paste() {
 	end := "\x1b[201~"
 	var sb []byte
 	for {
-		c, ok := d.next(true)
+		c, ok := d.next(0)
 		if !ok {
 			break
 		}

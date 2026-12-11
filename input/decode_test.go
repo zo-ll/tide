@@ -1,6 +1,7 @@
 package input
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -206,5 +207,39 @@ func TestDecodeFocus(t *testing.T) {
 	evs := decodeAll(t, "\x1b[Oa\x1b[I")
 	if len(evs) != 3 || evs[0].Kind != EventFocus || evs[0].Focused || evs[1].Key.Rune != 'a' || evs[2].Kind != EventFocus || !evs[2].Focused {
 		t.Errorf("got %+v", evs)
+	}
+}
+
+// A terminal or a network can deliver a sequence in parts. The rest of it must
+// not become text.
+func TestDecodeSplitSequences(t *testing.T) {
+	for _, parts := range [][2]string{
+		{"\x1b[", "<35;40;12M"},
+		{"\x1b[<35;4", "0;12M"},
+		{"\x1b[", "I"},
+		{"\x1b[?99", "7;1n"},
+		{"\x1b[10", "8;5u"},
+		{"\x1b]11;rgb:cc", "cc/cccc/cccc\x1b\\"},
+		{"\x1b]11;rgb:cccc/cccc/cccc\x1b", "\\"},
+		{"\xe6", "\xbc\xa2"},
+	} {
+		want := decodeAll(t, parts[0]+parts[1]+"x")
+		src := make(chan byte, 64)
+		evs := Decode(src)
+		for _, b := range []byte(parts[0]) {
+			src <- b
+		}
+		time.Sleep(3 * EscTimeout)
+		for _, b := range []byte(parts[1] + "x") {
+			src <- b
+		}
+		close(src)
+		var got []Event
+		for ev := range evs {
+			got = append(got, ev)
+		}
+		if len(want) != 2 || !slices.Equal(got, want) {
+			t.Errorf("%q: got %v, want %v", parts, got, want)
+		}
 	}
 }
