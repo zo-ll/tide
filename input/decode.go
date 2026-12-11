@@ -194,14 +194,20 @@ var kittyNames = map[int]string{
 	57414: KeyEnter, // keypad enter
 }
 
+// csi reads the rest of a sequence after ESC [. Alt+[ starts with the same two
+// bytes, and then the next byte can be a key that the user typed.
 func (d *decoder) csi() {
 	var seq []byte
 	for len(seq) < 64 {
-		c, ok := d.next(seqTimeout)
-		if !ok {
-			return
+		c, ok := d.next(EscTimeout)
+		late := !ok
+		if late {
+			if c, ok = d.next(seqTimeout); !ok {
+				return
+			}
 		}
-		if c < 0x20 { // not part of it: a new sequence or key, as after Alt+[
+		start := c == '<' || c == '?' || c >= '0' && c <= '9' || c >= 'A' && c <= 'Z'
+		if c < 0x20 || c > 0x7e || late && len(seq) == 0 && !start {
 			d.buf = append([]byte{c}, d.buf...)
 			return
 		}

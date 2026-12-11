@@ -49,7 +49,7 @@ func TestDecodeKeys(t *testing.T) {
 		{"arrows", "\x1b[A\x1bOB\x1b[1;3C\x1b[1;5D", "up down alt+right ctrl+left"},
 		{"tilde keys", "\x1b[3~\x1b[5;2~\x1b[15~", "delete shift+page-up f5"},
 		{"shift tab", "\x1b[Z", "shift+tab"},
-		{"alt+[ and a key", "\x1b[\x1b[D\x1b[\x03\x1b[<3\rx", "left ctrl+c enter x"},
+		{"alt+[ and a key", "\x1b[\x1b[D\x1b[\x03\x1b[\x7f\x1b[漢\x1b[<3\rx", "left ctrl+c backspace 漢 enter x"},
 		{"kitty escape", "\x1b[27u", "escape"},
 		{"kitty alt and ctrl", "\x1b[113;3u\x1b[99;5u\x1b[104;4u", "alt+q ctrl+c shift+alt+h"},
 		{"kitty enter", "\x1b[13;2u", "shift+enter"},
@@ -242,6 +242,26 @@ func TestDecodeSplitSequences(t *testing.T) {
 		if len(want) != 2 || !slices.Equal(got, want) {
 			t.Errorf("%q: got %v, want %v", parts, got, want)
 		}
+	}
+}
+
+// Text that the user types a moment after Alt+[ is not part of a sequence.
+func TestDecodeTextAfterAltBracket(t *testing.T) {
+	src := make(chan byte, 8)
+	evs := Decode(src)
+	src <- 0x1b
+	src <- '['
+	time.Sleep(3 * EscTimeout)
+	for _, b := range []byte("ls -") {
+		src <- b
+	}
+	close(src)
+	var got []Event
+	for ev := range evs {
+		got = append(got, ev)
+	}
+	if s := keyStrings(got); s != "l s space -" {
+		t.Errorf("got %q", s)
 	}
 }
 
