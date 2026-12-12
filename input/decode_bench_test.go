@@ -8,8 +8,8 @@ import (
 	"github.com/zo-ll/tide/input"
 )
 
-// decodeCount sends data through Decode as Input does, one byte per channel
-// send into a channel of 128 bytes, and counts the events.
+// decodeCount sends data through the byte-channel API, one byte per send
+// into a channel of 128 bytes, and counts the events.
 func decodeCount(data []byte) int {
 	src := make(chan byte, 128)
 	out := input.Decode(src)
@@ -41,6 +41,8 @@ func BenchmarkDecode(b *testing.B) {
 		{"utf8-1000runes", []byte(strings.Repeat("é", 1000))},
 		{"mouse-1000", []byte(mouse.String())},
 		{"csi-keys-1000", []byte(strings.Repeat("\x1b[1;3A", 1000))}, // alt+up
+		{"paste-1KiB", []byte("\x1b[200~" + strings.Repeat("x", 1<<10) + "\x1b[201~")},
+		{"paste-64KiB", []byte("\x1b[200~" + strings.Repeat("x", 64<<10) + "\x1b[201~")},
 		{"paste-1MiB", []byte("\x1b[200~" + strings.Repeat("x", 1<<20) + "\x1b[201~")},
 	}
 	for _, c := range cases {
