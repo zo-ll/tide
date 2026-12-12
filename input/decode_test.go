@@ -1,6 +1,7 @@
 package input
 
 import (
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -285,4 +286,101 @@ func TestDecodeNoEscTimeout(t *testing.T) {
 	for range evs { // the decoder reads EscTimeout until it ends
 	}
 	EscTimeout = old
+}
+
+// decodeFed feeds b to Decode in parts of the sizes that sizes gives, with a
+// short pause before each part, and collects every event after the end. The
+// pauses make the decoder wait for bytes with its timers.
+func decodeFed(b string, sizes func() int) []Event {
+	src := make(chan byte)
+	evs := Decode(src)
+	go func() {
+		for len(b) > 0 {
+			n := min(sizes(), len(b))
+			time.Sleep(time.Millisecond)
+			for i := range n {
+				src <- b[i]
+			}
+			b = b[n:]
+		}
+		close(src)
+	}()
+	var got []Event
+	for ev := range evs {
+		got = append(got, ev)
+	}
+	return got
+}
+
+// The events are the same when the bytes are all there, when each one comes
+// after a pause, and when they come in parts: a byte that is there takes no
+// timer, but the same path.
+func TestDecodeSameEventsBufferedAndFed(t *testing.T) {
+	old := EscTimeout
+	EscTimeout = 500 * time.Millisecond // longer than any pause, also on a slow machine
+	defer func() { EscTimeout = old }()
+	var mouse strings.Builder
+	for i := range 20 {
+		mouse.WriteString("\x1b[<" + []string{"0", "32", "35", "64", "65", "2"}[i%6] + ";" + strings.Repeat("1", 1+i%3) + ";7" + []string{"M", "m"}[i%2])
+	}
+	inputs := map[string]string{
+		"text":            "aZ1 \r\t\x7f\x03",
+		"escape at end":   "x\x1b",
+		"two escapes":     "\x1b\x1b",
+		"alt keys":        "\x1bx\x1bH\x1b\x01\x1b \x1b\x7f",
+		"alt+O and ss3":   "\x1bOA\x1bOP\x1bOz\x1bO",
+		"utf8":            "é漢😀",
+		"partial utf8":    "a\xe6\xbc",
+		"bad utf8":        "\xff\xc3x",
+		"alt utf8":        "\x1bé",
+		"mouse":           mouse.String(),
+		"csi":             "\x1b[A\x1b[1;3C\x1b[1;5D\x1b[3~\x1b[5;2~\x1b[15~\x1b[Z\x1b[113;3u\x1b[13;2u\x1b[27u",
+		"alt+[ and keys":  "\x1b[\x1b[D\x1b[\x03\x1b[\x7f\x1b[漢\x1b[<3\rx",
+		"csi at end":      "\x1b[1;",
+		"focus and theme": "\x1b[I\x1b[O\x1b[?997;1n",
+		"osc colors":      "\x1b]11;rgb:c0c0/c0c0/c0c0\x07\x1b]4;1;rgb:ff/00/00\x1b\\\x1b]10;rgb:1/2/3\x1b\\",
+		"osc not answer":  "\x1b]2x\x1b]",
+		"osc then esc":    "\x1b]11;rgb:1/2/3\x1b[A",
+		"osc at end":      "\x1b]11;rgb:1/2",
+		"paste":           "\x1b[200~hi\x1b[A\n\x1b[201\x1b[201~x",
+		"paste at end":    "\x1b[200~unfinished\x1b[20",
+		"empty paste":     "\x1b[200~\x1b[201~",
+	}
+	rng := rand.New(rand.NewPCG(1, 2))
+	for name, in := range inputs {
+		want := decodeAll(t, in)
+		if got := decodeFed(in, func() int { return 1 }); !slices.Equal(got, want) {
+			t.Errorf("%s, a byte at a time: got %v, want %v", name, got, want)
+		}
+		if got := decodeFed(in, func() int { return 1 + rng.IntN(7) }); !slices.Equal(got, want) {
+			t.Errorf("%s, in parts: got %v, want %v", name, got, want)
+		}
+	}
+}
+
+// Bytes that are there take no timer: the allocations of a burst of mouse
+// reports stay few for each report.
+func TestDecodeBufferedNeedsNoTimer(t *testing.T) {
+	var burst strings.Builder
+	for i := range 200 {
+		burst.WriteString("\x1b[<35;" + strings.Repeat("4", 1+i%3) + ";12M")
+	}
+	data := burst.String()
+	allocs := testing.AllocsPerRun(5, func() {
+		src := make(chan byte, len(data))
+		for i := range len(data) {
+			src <- data[i]
+		}
+		close(src)
+		n := 0
+		for range Decode(src) {
+			n++
+		}
+		if n != 200 {
+			t.Fatalf("%d events, want 200", n)
+		}
+	})
+	if per := allocs / 200; per > 8 { // with a timer for each byte, about 35
+		t.Errorf("%.1f allocations for each report", per)
+	}
 }
