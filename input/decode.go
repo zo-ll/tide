@@ -1,6 +1,7 @@
 package input
 
 import (
+	"bytes"
 	"strconv"
 	"strings"
 	"time"
@@ -23,16 +24,24 @@ const noTimeout time.Duration = -1
 // protocol's CSI u keys, SGR mouse reports, bracketed paste, and answers about
 // colors. The returned channel closes when src closes.
 func Decode(src <-chan byte) <-chan Event {
+	return decode(src, nil)
+}
+
+// An Input can already have bytes in src when Events is called. Drain
+// them before taking whole reads. Decode uses only src.
+func decode(src <-chan byte, reads <-chan []byte) <-chan Event {
 	out := make(chan Event, 64)
-	d := &decoder{in: src, out: out}
+	d := &decoder{in: src, reads: reads, out: out}
 	go d.run()
 	return out
 }
 
 type decoder struct {
 	in     <-chan byte
+	reads  <-chan []byte
 	out    chan<- Event
-	buf    []byte
+	buf    []byte // bytes put back by csi or osc, before the rest of chunk
+	chunk  []byte // unread part of a whole read, owned until the next receive
 	closed bool
 }
 
@@ -46,31 +55,50 @@ func (d *decoder) next(wait time.Duration) (byte, bool) {
 	if d.closed {
 		return 0, false
 	}
-	if wait == noTimeout {
-		b, ok := <-d.in
-		d.closed = !ok
-		return b, ok
+	if d.in != nil {
+		b, ok, closed := receive(d.in, wait)
+		if !closed || d.reads == nil {
+			d.closed = closed
+			return b, ok
+		}
+		d.in = nil // the pump switched from bytes to whole reads
 	}
-	select { // a byte that is there, or the end, needs no timer
-	case b, ok := <-d.in:
-		d.closed = !ok
-		return b, ok
+	if len(d.chunk) == 0 {
+		var ok bool
+		d.chunk, ok, d.closed = receive(d.reads, wait)
+		if !ok {
+			return 0, false
+		}
+	}
+	b := d.chunk[0]
+	d.chunk = d.chunk[1:]
+	return b, true
+}
+
+// receive distinguishes a timeout from a closed channel, for both bytes
+// and whole reads. A value that is already there needs no timer.
+func receive[T any](ch <-chan T, wait time.Duration) (v T, ok, closed bool) {
+	if wait == noTimeout {
+		v, ok = <-ch
+		return v, ok, !ok
+	}
+	select {
+	case v, ok = <-ch:
+		return v, ok, !ok
 	default:
 	}
 	t := time.NewTimer(wait)
 	defer t.Stop()
 	select {
-	case b, ok := <-d.in:
-		d.closed = !ok
-		return b, ok
+	case v, ok = <-ch:
+		return v, ok, !ok
 	case <-t.C:
 	}
-	select { // the byte can be there too, if the process did not run for a time
-	case b, ok := <-d.in:
-		d.closed = !ok
-		return b, ok
+	select { // the value can be there too, if the process did not run for a time
+	case v, ok = <-ch:
+		return v, ok, !ok
 	default:
-		return 0, false
+		return v, false, false
 	}
 }
 
@@ -356,21 +384,37 @@ func parseColor(s string) (c Color, ok bool) {
 	return c, true
 }
 
+// paste consumes through the first end marker or EOF. Only a '~' can
+// complete the marker. Check the accumulated suffix so that the marker
+// can straddle any number of reads. Leave following keys in chunk.
 func (d *decoder) paste() {
-	end := "\x1b[201~"
-	var sb []byte
+	const end = "\x1b[201~"
+	var sb strings.Builder
 	for {
-		c, ok := d.next(noTimeout)
-		if !ok {
-			break
+		if len(d.chunk) > 0 && len(d.buf) == 0 {
+			i := bytes.IndexByte(d.chunk, '~')
+			if i < 0 {
+				sb.Write(d.chunk)
+				d.chunk = nil
+				continue
+			}
+			sb.Write(d.chunk[:i+1])
+			d.chunk = d.chunk[i+1:]
+		} else {
+			b, ok := d.next(noTimeout)
+			if !ok {
+				break
+			}
+			sb.WriteByte(b)
+			if b != '~' {
+				continue
+			}
 		}
-		sb = append(sb, c)
-		if len(sb) >= len(end) && string(sb[len(sb)-len(end):]) == end {
-			sb = sb[:len(sb)-len(end)]
+		if strings.HasSuffix(sb.String(), end) {
 			break
 		}
 	}
-	d.out <- Event{Kind: EventPaste, Paste: string(sb)}
+	d.out <- Event{Kind: EventPaste, Paste: strings.TrimSuffix(sb.String(), end)}
 }
 
 func (d *decoder) mouse(body string, press bool) {

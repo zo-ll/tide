@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"sync"
+	"sync/atomic"
 )
 
 // Input reads bytes from a terminal file in a goroutine and delivers them over
@@ -17,19 +18,29 @@ type Input struct {
 	ch   chan byte
 	err  error
 	once sync.Once
+
+	// Events switches the pump to whole reads. Any bytes already sent
+	// on ch must reach the decoder before the first whole read.
+	chunked atomic.Bool
+	reads   chan []byte
+	start   sync.Once
+	events  <-chan Event
 }
+
+const chunkSize = 4096
 
 // NewInput starts a goroutine that copies bytes from f into an internal
 // channel. Next returns the next byte, or an error once the read fails.
 func NewInput(f *os.File) *Input {
-	in := &Input{file: f, ch: make(chan byte, 128)}
+	in := &Input{file: f, ch: make(chan byte, 128), reads: make(chan []byte)}
 	go in.pump()
 	return in
 }
 
 func (in *Input) pump() {
-	var buf [256]byte // whole, a sequence does not wait for a second read
-	for {
+	defer close(in.reads)
+	var buf [256]byte
+	for !in.chunked.Load() {
 		n, err := in.file.Read(buf[:])
 		for _, b := range buf[:n] {
 			in.ch <- b
@@ -37,6 +48,23 @@ func (in *Input) pump() {
 		if err != nil {
 			in.err = err
 			close(in.ch)
+			return
+		}
+	}
+	close(in.ch)
+
+	// The decoder asks for a read only after consuming the previous one.
+	// With an unbuffered channel, sending b makes it safe to reuse a.
+	var a, b [chunkSize]byte
+	current, spare := a[:], b[:]
+	for {
+		n, err := in.file.Read(current)
+		if n > 0 {
+			in.reads <- current[:n]
+			current, spare = spare, current
+		}
+		if err != nil {
+			in.err = err
 			return
 		}
 	}
@@ -66,6 +94,12 @@ func (in *Input) Stop() {
 	in.once.Do(func() { _ = in.file.Close() })
 }
 
-// Events decodes this Input's bytes. Use either Events or Next on one Input,
-// not both, because they take bytes from the same source.
-func (in *Input) Events() <-chan Event { return Decode(in.ch) }
+// Events decodes this Input's bytes. Use C, Next or Events on one Input,
+// not more than one. Repeated calls to Events return the same channel.
+func (in *Input) Events() <-chan Event {
+	in.start.Do(func() {
+		in.chunked.Store(true)
+		in.events = decode(in.ch, in.reads)
+	})
+	return in.events
+}
