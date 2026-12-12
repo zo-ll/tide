@@ -51,6 +51,12 @@ func (d *decoder) next(wait time.Duration) (byte, bool) {
 		d.closed = !ok
 		return b, ok
 	}
+	select { // a byte that is there, or the end, needs no timer
+	case b, ok := <-d.in:
+		d.closed = !ok
+		return b, ok
+	default:
+	}
 	t := time.NewTimer(wait)
 	defer t.Stop()
 	select {
