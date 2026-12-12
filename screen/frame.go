@@ -3,10 +3,8 @@
 package screen
 
 import (
-	"hash/fnv"
 	"io"
 	"strconv"
-	"strings"
 
 	"github.com/zo-ll/tide/text"
 )
@@ -180,16 +178,38 @@ func (f *Frame) rowEqual(o *Frame, y int) bool {
 // cursor while it draws, then shows it as f.Cursor says. It expects automatic
 // wrap (mode 7) to be on, the default, and can turn it off and on again. Wrap
 // it in BeginSync and EndSync for a tear-free update.
+//
+// Flush writes all of it in one call of w.Write, and returns its error. It
+// makes the bytes anew for each frame; AppendFlush writes the same bytes into
+// a buffer that the caller keeps.
 func (f *Frame) Flush(w io.Writer, prev *Frame) error {
-	var sb strings.Builder
-	sb.WriteString("\x1b[?25l")
+	_, err := w.Write(f.AppendFlush(nil, prev))
+	return err
+}
+
+// AppendFlush appends to dst what Flush writes for f and prev, and returns
+// the extended slice, as the append functions of package strconv do. It grows
+// dst only when it has no room, so a caller that keeps the result and passes
+// it again, cut to its start or to what it wrote before the frame, makes no
+// new memory once the buffer has the size of its frames:
+//
+//	buf = append(buf[:0], "\x1b[?2026h"...) // BeginSync
+//	buf = f.AppendFlush(buf, prev)
+//	buf = append(buf, "\x1b[?2026l"...) // EndSync
+//	_, err = out.Write(buf)
+//
+// The caller owns dst and the result; AppendFlush keeps no reference to them,
+// and f and prev only for the time of the call. A frame that changed a lot
+// makes the buffer large: a caller that keeps it can drop it after such a
+// frame, so that it does not keep that memory.
+func (f *Frame) AppendFlush(dst []byte, prev *Frame) []byte {
+	dst = append(dst, "\x1b[?25l"...)
 	for y := 0; y < f.Rows; y++ {
 		if f.rowEqual(prev, y) {
 			continue
 		}
-		sb.WriteString("\x1b[")
-		sb.WriteString(strconv.Itoa(y + 1))
-		sb.WriteString(";1H\x1b[0m")
+		dst = appendMove(dst, 0, y)
+		dst = append(dst, "\x1b[0m"...)
 		cur, link := "", ""
 		for x := 0; x < f.Cols; x++ {
 			c := f.Cells[y*f.Cols+x]
@@ -197,12 +217,12 @@ func (f *Frame) Flush(w io.Writer, prev *Frame) error {
 				continue
 			}
 			if c.SGR != cur {
-				sb.WriteString("\x1b[0m")
-				sb.WriteString(c.SGR)
+				dst = append(dst, "\x1b[0m"...)
+				dst = append(dst, c.SGR...)
 				cur = c.SGR
 			}
 			if c.Link != link {
-				writeLink(&sb, c.Link)
+				dst = appendLink(dst, c.Link)
 				link = c.Link
 			}
 			cells := 1
@@ -210,24 +230,34 @@ func (f *Frame) Flush(w io.Writer, prev *Frame) error {
 				cells = 2
 			}
 			if c.Ch == "" {
-				sb.WriteString("  "[:cells])
+				dst = append(dst, "  "[:cells]...)
 			} else if sum := runeWidths(c.Ch); sum != cells {
-				f.writeSequence(&sb, x, y, cells, c.Ch, sum)
+				dst = f.appendSequence(dst, x, y, cells, c.Ch, sum)
 			} else {
-				sb.WriteString(c.Ch)
+				dst = append(dst, c.Ch...)
 			}
 		}
 		if link != "" {
-			writeLink(&sb, "")
+			dst = appendLink(dst, "")
 		}
-		sb.WriteString("\x1b[0m")
+		dst = append(dst, "\x1b[0m"...)
 	}
 	if c := f.Cursor; c.Visible && f.At(c.X, c.Y) != nil {
-		sb.WriteString("\x1b[" + strconv.Itoa(c.Y+1) + ";" + strconv.Itoa(c.X+1) + "H")
-		sb.WriteString("\x1b[" + strconv.Itoa(int(c.Shape)) + " q\x1b[?25h")
+		dst = appendMove(dst, c.X, c.Y)
+		dst = append(dst, "\x1b["...)
+		dst = strconv.AppendInt(dst, int64(c.Shape), 10)
+		dst = append(dst, " q\x1b[?25h"...)
 	}
-	_, err := io.WriteString(w, sb.String())
-	return err
+	return dst
+}
+
+// appendMove appends the move of the cursor to column x of row y.
+func appendMove(dst []byte, x, y int) []byte {
+	dst = append(dst, "\x1b["...)
+	dst = strconv.AppendInt(dst, int64(y+1), 10)
+	dst = append(dst, ';')
+	dst = strconv.AppendInt(dst, int64(x+1), 10)
+	return append(dst, 'H')
 }
 
 func runeWidths(s string) int {
@@ -238,35 +268,36 @@ func runeWidths(s string) int {
 	return w
 }
 
-// writeSequence writes a character whose runes, one by one, do not take the
-// cells that it has in the frame. Terminals do not agree on its width: some
-// draw each rune on its own, in sum cells. So writeSequence first blanks the
-// cells of the character, for a terminal that draws less. Then it moves the
-// cursor to the cell after them, so the next cells replace what a terminal
-// draws too much. Near the right edge it turns automatic wrap off; tmux then
-// shows only the first emoji of a sequence in the last two columns.
-func (f *Frame) writeSequence(sb *strings.Builder, x, y, cells int, ch string, sum int) {
-	moveTo := func(x int) {
-		sb.WriteString("\x1b[" + strconv.Itoa(y+1) + ";" + strconv.Itoa(x+1) + "H")
-	}
-	sb.WriteString("  "[:cells])
-	moveTo(x)
+// appendSequence appends a character whose runes, one by one, do not take
+// the cells that it has in the frame. Terminals do not agree on its width: some
+// draw each rune on its own, in sum cells. So it first blanks the cells of the
+// character, for a terminal that draws less. Then it moves the cursor to the
+// cell after them, so the next cells replace what a terminal draws too much.
+// Near the right edge it turns automatic wrap off; tmux then shows only the
+// first emoji of a sequence in the last two columns.
+func (f *Frame) appendSequence(dst []byte, x, y, cells int, ch string, sum int) []byte {
+	dst = append(dst, "  "[:cells]...)
+	dst = appendMove(dst, x, y)
 	if x+sum >= f.Cols {
 		// Do not let it wrap to the next row. tmux can wrap a skin tone that
 		// ends in the last column, so this is also for an exact fit.
-		sb.WriteString("\x1b[?7l" + ch + "\x1b[?7h")
+		dst = append(dst, "\x1b[?7l"...)
+		dst = append(dst, ch...)
+		dst = append(dst, "\x1b[?7h"...)
 	} else {
-		sb.WriteString(ch)
+		dst = append(dst, ch...)
 	}
 	if x+cells < f.Cols {
-		moveTo(x + cells)
+		dst = appendMove(dst, x+cells, y)
 	}
+	return dst
 }
 
-// writeLink starts the hyperlink uri, or ends the last one if uri is empty or
+// appendLink starts the hyperlink uri, or ends the last one if uri is empty or
 // not valid. Cells with the same URI get the same ID, so the terminal knows that
-// they belong together, also over several rows.
-func writeLink(sb *strings.Builder, uri string) {
+// they belong together, also over several rows. The ID is the FNV-1a hash of
+// the URI, in base 36.
+func appendLink(dst []byte, uri string) []byte {
 	for i := range len(uri) {
 		if uri[i] < 0x20 || uri[i] > 0x7e {
 			uri = ""
@@ -274,10 +305,17 @@ func writeLink(sb *strings.Builder, uri string) {
 		}
 	}
 	if uri == "" {
-		sb.WriteString("\x1b]8;;\x1b\\")
-		return
+		return append(dst, "\x1b]8;;\x1b\\"...)
 	}
-	h := fnv.New64a()
-	h.Write([]byte(uri))
-	sb.WriteString("\x1b]8;id=" + strconv.FormatUint(h.Sum64(), 36) + ";" + uri + "\x1b\\")
+	const offset64, prime64 = 14695981039346656037, 1099511628211
+	h := uint64(offset64)
+	for i := range len(uri) {
+		h ^= uint64(uri[i])
+		h *= prime64
+	}
+	dst = append(dst, "\x1b]8;id="...)
+	dst = strconv.AppendUint(dst, h, 36)
+	dst = append(dst, ';')
+	dst = append(dst, uri...)
+	return append(dst, "\x1b\\"...)
 }

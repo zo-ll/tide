@@ -50,7 +50,8 @@ belong in the app; tide stays the small terminal surface underneath.
 - **Frame** — a full-screen cell grid (`Set`, `Fill`, `Box` with the glyphs
   that you give, width-aware `Text`) whose
   `Flush` writes only the rows that changed since the previous frame, then
-  places the cursor as `Frame.Cursor` says (position and shape)
+  places the cursor as `Frame.Cursor` says (position and shape);
+  `AppendFlush` appends the same bytes to a buffer that you keep
 - **Draw helpers** — `WriteClipped` (move + clear-line + display-width-clipped
   write), `DrawBox` (titled bordered modal frame, with your glyphs), `WrapPlain` (paragraph-aware
   wrap), `HeaderLine` (two-column status/help row)
@@ -122,6 +123,27 @@ if done, ok := picker.Key(ev.Key); done {
 // when drawing, after your own content:
 picker.Draw(f)
 ```
+
+To make no new memory for each frame, keep one buffer, append the frame to
+it with `AppendFlush`, and write it in one call. The bytes are those of
+`Flush`. You own the buffer; tide keeps no reference to it. After a frame that
+changed much, you can drop a large buffer, so that it does not keep the memory:
+
+```go
+var buf []byte // kept between frames
+// ...
+buf = append(buf[:0], "\x1b[?2026h"...) // as term.BeginSync
+buf = f.AppendFlush(buf, prev)
+buf = append(buf, "\x1b[?2026l"...) // as term.EndSync
+_, err := t.Out.Write(buf)
+if cap(buf) > 256<<10 {
+    buf = nil
+}
+```
+
+`AppendFlush` comes with the first release after v0.3.5. A program that pins
+tide in its `go.mod` gets it when it moves its `require` line to that release;
+`Flush` works as before, so the move needs no other change.
 
 ## No look of its own
 
