@@ -21,6 +21,11 @@ type Picker struct {
 	// hidden: the last Draw had no room for an item, so Enter picks
 	// nothing rather than an item the user cannot see.
 	hidden bool
+	// Where the last Draw put the box, with its border, and the items in it:
+	// rows lines from line y, w columns from column x, the first of them item
+	// start.
+	box  struct{ x, y, w, h int }
+	list struct{ x, y, w, rows, start int }
 }
 
 // Key handles a key. When done, ok tells whether the user picked an item;
@@ -49,6 +54,27 @@ func (p *Picker) Key(k input.Key) (done, ok bool) {
 		p.query += k.Text()
 	}
 	p.shown() // the selection stays on an item that shows
+	return false, false
+}
+
+// Mouse handles a mouse event at the cell of the frame that the last Draw
+// drew. A click of the left button picks an item, and a click outside the box
+// cancels. The wheel moves the selection. The results are as for Key.
+func (p *Picker) Mouse(m input.Mouse) (done, ok bool) {
+	shown := p.shown()
+	switch {
+	case m.Wheel != 0:
+		p.idx += m.Wheel
+		p.shown()
+	case !m.Press || m.Motion || m.Button != 0 || m.WheelX != 0:
+	case m.X < p.box.x || m.X >= p.box.x+p.box.w || m.Y < p.box.y || m.Y >= p.box.y+p.box.h:
+		return true, false
+	case m.X >= p.list.x && m.X < p.list.x+p.list.w && m.Y >= p.list.y && m.Y < p.list.y+p.list.rows:
+		if i := p.list.start + m.Y - p.list.y; i < len(shown) {
+			p.idx = i
+			return true, true
+		}
+	}
 	return false, false
 }
 
@@ -88,6 +114,8 @@ func (p *Picker) Draw(f *screen.Frame) {
 	shown := p.shown()
 	s := p.Style
 	x, y, w, h := modalBox(f, s, 92, max(len(shown), 1)+2, p.Title)
+	p.box.x, p.box.y, p.box.w, p.box.h = x-2, y-1, w+4, h+2
+	p.list.rows = 0
 	f.Text(x, y, fit("search: "+p.query, w), s.TextSGR)
 	gap := 2 // a blank row under the search field, when there is room
 	if h < 3 {
@@ -104,6 +132,7 @@ func (p *Picker) Draw(f *screen.Frame) {
 		return
 	}
 	start := max(0, p.idx-rows+1)
+	p.list.x, p.list.y, p.list.w, p.list.rows, p.list.start = x, y+gap, w, rows, start
 	for i := 0; i < rows && start+i < len(shown); i++ {
 		marker, sgr := s.Marker, s.TextSGR
 		if start+i == p.idx {

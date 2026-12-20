@@ -3,7 +3,8 @@
 // The modal widgets do not block and do not read input. The host app keeps
 // a widget while it is open, gives it each key from its own event loop with
 // Key, and draws it over its own frame with Draw. Key reports done once the
-// user confirmed or cancelled; the host then closes the widget.
+// user confirmed or cancelled; the host then closes the widget. A Picker also
+// takes the mouse, with Mouse.
 package widget
 
 import (

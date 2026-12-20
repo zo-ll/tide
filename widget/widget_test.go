@@ -364,3 +364,57 @@ func TestPickerEmptyInAShortTerminal(t *testing.T) {
 		t.Fatalf("Enter: done %v ok %v, want done and no pick", done, ok)
 	}
 }
+
+func TestPickerMouse(t *testing.T) {
+	items := []string{"a", "b", "c", "d", "e", "f"}
+	open := func() *Picker { // 4 rows: the search, a blank one, and 2 items
+		p := &Picker{Items: items}
+		p.Draw(screen.NewFrame(20, 8))
+		return p
+	}
+	click := func(x, y int) input.Mouse { return input.Mouse{X: x, Y: y, Press: true} }
+	for _, c := range []struct {
+		name     string
+		m        input.Mouse
+		done, ok bool
+		choice   string
+	}{
+		{"first item", click(4, 4), true, true, "a"},
+		{"second item", click(15, 5), true, true, "b"},
+		{"search line", click(4, 2), false, false, "a"},
+		{"bottom border", click(4, 6), false, false, "a"},
+		{"left border", click(0, 5), false, false, "a"},
+		{"left margin", click(1, 5), false, false, "a"},
+		{"first column", click(2, 5), true, true, "b"},
+		{"last column", click(17, 5), true, true, "b"},
+		{"right margin", click(18, 5), false, false, "a"},
+		{"right border", click(19, 5), false, false, "a"},
+		{"above", click(4, 0), true, false, "a"},
+		{"left", click(-1, 4), true, false, "a"},
+		{"release", input.Mouse{X: 4, Y: 5}, false, false, "a"},
+		{"right button", input.Mouse{X: 4, Y: 5, Press: true, Button: 2}, false, false, "a"},
+		{"wheel", input.Mouse{X: 4, Y: 5, Press: true, Wheel: 1}, false, false, "b"},
+		{"wheel up at the top", input.Mouse{Press: true, Wheel: -1}, false, false, "a"},
+	} {
+		p := open()
+		if done, ok := p.Mouse(c.m); done != c.done || ok != c.ok || p.Choice() != c.choice {
+			t.Errorf("%s: %v %v %q", c.name, done, ok, p.Choice())
+		}
+	}
+
+	// After a scroll, a click picks what the line shows.
+	p := open()
+	for range 3 {
+		p.Mouse(input.Mouse{Press: true, Wheel: 1})
+	}
+	p.Draw(screen.NewFrame(20, 8))
+	if done, ok := p.Mouse(click(4, 4)); !done || !ok || p.Choice() != "c" {
+		t.Errorf("after a scroll: %v %v %q", done, ok, p.Choice())
+	}
+	// A line without an item picks nothing.
+	p = &Picker{}
+	p.Draw(screen.NewFrame(20, 8))
+	if done, _ := p.Mouse(click(4, 4)); done {
+		t.Error("a click without an item picked one")
+	}
+}
