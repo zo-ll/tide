@@ -22,9 +22,10 @@ type Picker struct {
 	// nothing rather than an item the user cannot see.
 	hidden bool
 	// Where the last Draw put the box, with its border, and the items in it:
-	// rows lines from line y, the first of them item start.
+	// rows lines from line y, w columns from column x, the first of them item
+	// start.
 	box  struct{ x, y, w, h int }
-	list struct{ y, rows, start int }
+	list struct{ x, y, w, rows, start int }
 }
 
 // Key handles a key. When done, ok tells whether the user picked an item;
@@ -68,7 +69,7 @@ func (p *Picker) Mouse(m input.Mouse) (done, ok bool) {
 	case !m.Press || m.Motion || m.Button != 0 || m.WheelX != 0:
 	case m.X < p.box.x || m.X >= p.box.x+p.box.w || m.Y < p.box.y || m.Y >= p.box.y+p.box.h:
 		return true, false
-	case m.Y >= p.list.y && m.Y < p.list.y+p.list.rows:
+	case m.X >= p.list.x && m.X < p.list.x+p.list.w && m.Y >= p.list.y && m.Y < p.list.y+p.list.rows:
 		if i := p.list.start + m.Y - p.list.y; i < len(shown) {
 			p.idx = i
 			return true, true
@@ -131,7 +132,7 @@ func (p *Picker) Draw(f *screen.Frame) {
 		return
 	}
 	start := max(0, p.idx-rows+1)
-	p.list.y, p.list.rows, p.list.start = y+gap, rows, start
+	p.list.x, p.list.y, p.list.w, p.list.rows, p.list.start = x, y+gap, w, rows, start
 	for i := 0; i < rows && start+i < len(shown); i++ {
 		marker, sgr := s.Marker, s.TextSGR
 		if start+i == p.idx {
