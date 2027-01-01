@@ -1,11 +1,30 @@
 package text
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestWrapPrefersWordBoundary(t *testing.T) {
 	lines := Wrap("hello world", 8)
 	if len(lines) != 2 || lines[0] != "hello" || lines[1] != "world" {
 		t.Fatalf("lines = %#v", lines)
+	}
+}
+
+func TestWrapAtSpaceAfterFullLine(t *testing.T) {
+	for _, tc := range []struct {
+		text  string
+		width int
+		want  []string
+	}{
+		{"abcd efgh", 4, []string{"abcd", "efgh"}},
+		{"ab cd ef", 5, []string{"ab cd", "ef"}},
+		{"界界   ab", 4, []string{"界界", "ab"}},
+	} {
+		if got := Wrap(tc.text, tc.width); !slices.Equal(got, tc.want) {
+			t.Errorf("Wrap(%q, %d) = %q, want %q", tc.text, tc.width, got, tc.want)
+		}
 	}
 }
 

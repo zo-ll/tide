@@ -49,14 +49,15 @@ func wrapLine(chars []string, width int) []string {
 		cut := 0
 		lastSpace := -1
 		for cut < len(chars) {
+			// A separator just past the right edge still ends the word that fits.
+			if isWordSpace(chars[cut]) {
+				lastSpace = cut
+			}
 			_, w := Grapheme(chars[cut])
 			if cut > 0 && used+w > width {
 				break
 			}
 			used += w
-			if isWordSpace(chars[cut]) {
-				lastSpace = cut
-			}
 			cut++ // go on when the line is full: marks can follow
 		}
 		if cut >= len(chars) {
