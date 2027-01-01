@@ -688,3 +688,49 @@ func TestPickerAnswerWithoutRoom(t *testing.T) {
 		t.Errorf("after the filter changed: done %v, ticked %v", done, p.Ticked)
 	}
 }
+
+// A key or a paste that changes nothing does not make an answer known that the
+// user does not see yet.
+func TestPickerIdleKeysAfterChangedItems(t *testing.T) {
+	idle := map[string]func(p *Picker){
+		"backspace":   func(p *Picker) { p.Key(input.Key{Name: input.KeyBackspace}) },
+		"left":        func(p *Picker) { p.Key(input.Key{Name: input.KeyLeft}) },
+		"empty paste": func(p *Picker) { p.Paste("\t") },
+	}
+	for name, do := range idle {
+		p := &Picker{Items: []string{"alpha"}, Other: true}
+		p.Draw(screen.NewFrame(60, 12))
+		p.Items = []string{"gamma"}
+		do(p)
+		if done, _ := p.Key(input.Key{Name: input.KeyEnter}); done {
+			t.Errorf("%s: Enter takes %q", name, p.Choice())
+		}
+		p = &Picker{Items: []string{"alpha"}, Ticked: map[string]bool{}}
+		p.Draw(screen.NewFrame(60, 12))
+		p.Items = []string{"gamma"}
+		do(p)
+		p.Key(input.Key{Name: input.KeyTab})
+		if len(p.Ticked) > 0 {
+			t.Errorf("%s: Tab ticks %v", name, p.Ticked)
+		}
+	}
+	p := &Picker{Items: []string{"alpha"}, Other: true}
+	p.Draw(screen.NewFrame(60, 12))
+	p.Key(input.Key{Name: input.KeyTab})
+	p.Items = []string{"gamma"}
+	p.Key(input.Key{Name: input.KeyTab}) // no key of this picker
+	if done, _ := p.Key(input.Key{Name: input.KeyEnter}); done {
+		t.Errorf("tab: Enter takes %q", p.Choice())
+	}
+}
+
+// The end of a long typed answer stays in view, as the user edits it there.
+func TestPickerOtherShowsTheEnd(t *testing.T) {
+	p := &Picker{Other: true}
+	p.Paste("/home/me/projects/some/long/folder/界界/production.toml")
+	f := screen.NewFrame(40, 12)
+	p.Draw(f)
+	if all := frameText(f); !strings.Contains(all, "search: ") || !strings.Contains(all, "production.toml") {
+		t.Errorf("no end of the text in\n%s", all)
+	}
+}

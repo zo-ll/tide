@@ -141,8 +141,10 @@ func (p *Picker) Paste(s string) {
 	p.follow(p.shown())
 	fd := NewField(p.query)
 	fd.Paste(s)
-	p.query = fd.Text()
-	p.note(p.shown())
+	if p.query != fd.Text() {
+		p.query = fd.Text()
+		p.note(p.shown())
+	}
 }
 
 // Key handles a key. When done, ok tells whether the user picked an item, and
@@ -150,6 +152,7 @@ func (p *Picker) Paste(s string) {
 func (p *Picker) Key(k input.Key) (done, ok bool) {
 	shown := p.shown()
 	known := p.follow(shown)
+	query, moved := p.query, false
 	switch {
 	case k.Name == input.KeyEnter:
 		if p.unseen(shown) || !known && p.Ticked == nil {
@@ -165,23 +168,32 @@ func (p *Picker) Key(k input.Key) (done, ok bool) {
 		p.tick(shown)
 		if k.Mods&input.ModShift != 0 {
 			p.move(shown, -1)
+			moved = true
 		} else {
 			p.move(shown, 1)
+			moved = true
 		}
 	case k.Name == input.KeyUp || k.Mods&input.ModCtrl != 0 && k.Rune == 'p':
 		p.move(shown, -1)
+		moved = true
 	case k.Name == input.KeyDown || k.Mods&input.ModCtrl != 0 && k.Rune == 'n':
 		p.move(shown, 1)
+		moved = true
 	case k.Name == input.KeyPageUp:
 		p.move(shown, -10)
+		moved = true
 	case k.Name == input.KeyPageDown:
 		p.move(shown, 10)
+		moved = true
 	case k.Name == input.KeyBackspace:
 		p.query, _ = cutLast(p.query)
 	case k.Text() != "":
 		p.query += k.Text()
 	}
-	p.note(p.shown()) // the selection stays on a line that shows
+	shown = p.shown() // the selection stays on a line that shows
+	if moved || p.query != query {
+		p.note(shown) // any other key leaves the answer as the user saw it
+	}
 	return false, false
 }
 
@@ -330,7 +342,12 @@ func (p *Picker) Draw(f *screen.Frame) {
 	x, y, w, h := modalBox(f, s, 92, max(p.lines(shown), 1)+2, p.Title)
 	p.box.x, p.box.y, p.box.w, p.box.h = x-2, y-1, w+4, h+2
 	p.list.rows, p.list.drawn, p.list.typed, p.list.query = 0, p.list.drawn[:0], false, p.query
-	f.Text(x, y, fit("search: "+p.query, w), s.TextSGR)
+	label, query := "search: ", p.query
+	for p.Other && query != "" && text.DisplayWidth(label+query) > w { // the end is what the user edits
+		ch, _ := text.Grapheme(query)
+		query = query[len(ch):]
+	}
+	f.Text(x, y, fit(label+query, w), s.TextSGR)
 	gap := 2 // a blank row under the search field, when there is room
 	if h < 3 {
 		gap = 1
