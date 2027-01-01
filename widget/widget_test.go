@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zo-ll/tide/input"
 	"github.com/zo-ll/tide/screen"
@@ -696,18 +697,23 @@ func TestPickerIdleKeysAfterChangedItems(t *testing.T) {
 		"backspace":   func(p *Picker) { p.Key(input.Key{Name: input.KeyBackspace}) },
 		"left":        func(p *Picker) { p.Key(input.Key{Name: input.KeyLeft}) },
 		"empty paste": func(p *Picker) { p.Paste("\t") },
+		"up":          func(p *Picker) { p.Key(input.Key{Name: input.KeyUp}) },
+		"down":        func(p *Picker) { p.Key(input.Key{Name: input.KeyDown}) },
+		"page down":   func(p *Picker) { p.Key(input.Key{Name: input.KeyPageDown}) },
+		"wheel up":    func(p *Picker) { p.Mouse(input.Mouse{Press: true, Wheel: -1}) },
+		"wheel down":  func(p *Picker) { p.Mouse(input.Mouse{Press: true, Wheel: 1}) },
 	}
 	for name, do := range idle {
 		p := &Picker{Items: []string{"alpha"}, Other: true}
 		p.Draw(screen.NewFrame(60, 12))
-		p.Items = []string{"gamma"}
+		p.Items = []string{"gamma", "delta"}
 		do(p)
 		if done, _ := p.Key(input.Key{Name: input.KeyEnter}); done {
 			t.Errorf("%s: Enter takes %q", name, p.Choice())
 		}
 		p = &Picker{Items: []string{"alpha"}, Ticked: map[string]bool{}}
 		p.Draw(screen.NewFrame(60, 12))
-		p.Items = []string{"gamma"}
+		p.Items = []string{"gamma", "delta"}
 		do(p)
 		p.Key(input.Key{Name: input.KeyTab})
 		if len(p.Ticked) > 0 {
@@ -732,5 +738,17 @@ func TestPickerOtherShowsTheEnd(t *testing.T) {
 	p.Draw(f)
 	if all := frameText(f); !strings.Contains(all, "search: ") || !strings.Contains(all, "production.toml") {
 		t.Errorf("no end of the text in\n%s", all)
+	}
+}
+
+// A very long typed text does not slow the draw.
+func TestPickerOtherDrawsALongTextFast(t *testing.T) {
+	p := &Picker{Other: true}
+	p.Paste(strings.Repeat("x", 100_000) + "end")
+	f := screen.NewFrame(40, 12)
+	start := time.Now()
+	p.Draw(f)
+	if d := time.Since(start); d > time.Second || !strings.Contains(frameText(f), "xend") {
+		t.Errorf("the draw took %v", d)
 	}
 }

@@ -152,7 +152,7 @@ func (p *Picker) Paste(s string) {
 func (p *Picker) Key(k input.Key) (done, ok bool) {
 	shown := p.shown()
 	known := p.follow(shown)
-	query, moved := p.query, false
+	query := p.query
 	switch {
 	case k.Name == input.KeyEnter:
 		if p.unseen(shown) || !known && p.Ticked == nil {
@@ -168,31 +168,25 @@ func (p *Picker) Key(k input.Key) (done, ok bool) {
 		p.tick(shown)
 		if k.Mods&input.ModShift != 0 {
 			p.move(shown, -1)
-			moved = true
 		} else {
 			p.move(shown, 1)
-			moved = true
 		}
 	case k.Name == input.KeyUp || k.Mods&input.ModCtrl != 0 && k.Rune == 'p':
 		p.move(shown, -1)
-		moved = true
 	case k.Name == input.KeyDown || k.Mods&input.ModCtrl != 0 && k.Rune == 'n':
 		p.move(shown, 1)
-		moved = true
 	case k.Name == input.KeyPageUp:
 		p.move(shown, -10)
-		moved = true
 	case k.Name == input.KeyPageDown:
 		p.move(shown, 10)
-		moved = true
 	case k.Name == input.KeyBackspace:
 		p.query, _ = cutLast(p.query)
 	case k.Text() != "":
 		p.query += k.Text()
 	}
-	shown = p.shown() // the selection stays on a line that shows
-	if moved || p.query != query {
-		p.note(shown) // any other key leaves the answer as the user saw it
+	shown = p.shown()              // the selection stays on a line that shows
+	if known || p.query != query { // else the next Draw shows what is selected now
+		p.note(shown)
 	}
 	return false, false
 }
@@ -203,11 +197,13 @@ func (p *Picker) Key(k input.Key) (done, ok bool) {
 // selection. The results are as for Key.
 func (p *Picker) Mouse(m input.Mouse) (done, ok bool) {
 	shown := p.shown()
-	p.follow(shown)
+	known := p.follow(shown)
 	switch {
 	case m.Wheel != 0:
 		p.move(shown, m.Wheel)
-		p.note(shown)
+		if known {
+			p.note(shown)
+		}
 	case !m.Press || m.Motion || m.Button != 0 || m.WheelX != 0:
 	case m.X < p.box.x || m.X >= p.box.x+p.box.w || m.Y < p.box.y || m.Y >= p.box.y+p.box.h:
 		return true, false
@@ -343,9 +339,12 @@ func (p *Picker) Draw(f *screen.Frame) {
 	p.box.x, p.box.y, p.box.w, p.box.h = x-2, y-1, w+4, h+2
 	p.list.rows, p.list.drawn, p.list.typed, p.list.query = 0, p.list.drawn[:0], false, p.query
 	label, query := "search: ", p.query
-	for p.Other && query != "" && text.DisplayWidth(label+query) > w { // the end is what the user edits
-		ch, _ := text.Grapheme(query)
-		query = query[len(ch):]
+	if p.Other { // the end is what the user edits
+		for over := text.DisplayWidth(label+query) - w; over > 0 && query != ""; {
+			ch, cw := text.Grapheme(query)
+			query = query[len(ch):]
+			over -= cw
+		}
 	}
 	f.Text(x, y, fit(label+query, w), s.TextSGR)
 	gap := 2 // a blank row under the search field, when there is room
