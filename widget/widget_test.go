@@ -459,7 +459,7 @@ func ticked(p *Picker) string {
 }
 
 func TestPickerTickedMouseAndDraw(t *testing.T) {
-	p := &Picker{Items: []string{"alpha", "beta"}, Ticked: map[string]bool{}, Style: Style{Ticked: "[x] ", Unticked: "[ ] "}}
+	p := &Picker{Items: []string{"alpha", "beta"}, Ticked: map[string]bool{}, TickedMarker: "[x] ", UntickedMarker: "[ ] "}
 	f := screen.NewFrame(60, 12)
 	p.Draw(f)
 	click := input.Mouse{X: p.list.x, Y: p.list.y + 1, Press: true}
@@ -494,9 +494,11 @@ func TestPickerOther(t *testing.T) {
 		{"al{down}{enter}", "", "al", true},
 		{"al{down}{up}{enter}", "alpha", "", true},
 		{" new {enter}", "", " new ", true},
-		{"al{down}{backspace}{enter}", "", "a", true}, // more items match, and the line stays selected
-		{"al{down}{backspace}{backspace}{enter}", "beta", "", true},
+		{"al{down}{backspace}{enter}", "", "a", true},                // more items match, and the line stays selected
+		{"al{down}{backspace}{backspace}{enter}", "alpha", "", true}, // no text: back to the item
 		{"zz{backspace}{backspace}al{enter}", "alpha", "", true},
+		{"{down}b{enter}", "beta", "", true}, // the only match stays selected
+		{"zz{down}{backspace}{backspace}al{enter}", "alpha", "", true},
 		{"new{escape}", "", "new", false},
 	} {
 		p := &Picker{Items: []string{"alpha", "beta"}, Other: true}
@@ -530,4 +532,73 @@ func frameText(f *screen.Frame) string {
 		b.WriteByte('\n')
 	}
 	return b.String()
+}
+
+// The program changes the items while the picker is open: the line for the typed
+// text stays selected, and a click is about what the user saw.
+func TestPickerChangedItems(t *testing.T) {
+	typedA := func() *Picker {
+		p := &Picker{Items: []string{"alpha", "beta"}, Other: true}
+		p.Key(input.Key{Rune: 'a'})
+		p.Draw(screen.NewFrame(60, 12))
+		return p
+	}
+	click := func(p *Picker, row int) (bool, bool) {
+		return p.Mouse(input.Mouse{X: p.list.x, Y: p.list.y + row, Press: true})
+	}
+	p := typedA()
+	p.Key(input.Key{Name: input.KeyPageDown})
+	p.Items = []string{"alpha", "beta", "gamma"}
+	if text, ok := p.Typed(); text != "a" || !ok {
+		t.Errorf("more items: %q %v, item %q", text, ok, p.Choice())
+	}
+	p = typedA()
+	p.Items = []string{"alpha"}
+	if done, _ := click(p, 1); done {
+		t.Error("a click on an item that is gone ends the picker")
+	}
+	p.Items = []string{"new a", "alpha", "beta"}
+	if done, ok := click(p, 1); !done || !ok || p.Choice() != "beta" {
+		t.Errorf("a click on an item that moved: %v %v %q", done, ok, p.Choice())
+	}
+	if done, ok := click(p, 2); !done || !ok || p.Choice() != "" {
+		t.Errorf("a click on the line for the text that moved: %v %v %q", done, ok, p.Choice())
+	}
+	p = typedA()
+	p.Key(input.Key{Rune: 'l'})
+	if done, _ := click(p, 2); done {
+		t.Error("a click on a text that changed ends the picker")
+	}
+
+	p = &Picker{Items: []string{"alpha", "beta"}, Ticked: map[string]bool{"alpha": true, "beta": false}}
+	p.Draw(screen.NewFrame(60, 12))
+	p.Items = []string{"alpha", "gamma"}
+	click(p, 1)
+	if len(p.Ticked) != 2 || p.Ticked["gamma"] {
+		t.Errorf("a click on an item that is gone: ticked %v", p.Ticked)
+	}
+	p.Items = []string{"gamma"}
+	f := screen.NewFrame(60, 12)
+	p.Draw(f)
+	if all := frameText(f); !strings.Contains(all, "1 chosen") {
+		t.Errorf("the count is not that of Ticked %v in\n%s", p.Ticked, all)
+	}
+}
+
+// Nothing is ticked or confirmed that the user cannot see.
+func TestPickerTickedWithoutRoom(t *testing.T) {
+	tab, enter := input.Key{Name: input.KeyTab}, input.Key{Name: input.KeyEnter}
+	for _, size := range [][2]int{{4, 12}, {60, 5}} {
+		p := &Picker{Items: []string{"alpha"}, Ticked: map[string]bool{}, TickedMarker: "[x] ", UntickedMarker: "[ ] "}
+		p.Draw(screen.NewFrame(size[0], size[1]))
+		p.Key(tab)
+		if done, _ := p.Key(enter); done || len(p.Ticked) > 0 {
+			t.Errorf("%v: done %v, ticked %v", size, done, p.Ticked)
+		}
+		p.Key(input.Key{Rune: 'z'}) // no match and no tick: nothing to hide
+		p.Draw(screen.NewFrame(size[0], size[1]))
+		if done, ok := p.Key(enter); !done || !ok {
+			t.Errorf("%v: an empty answer: %v %v", size, done, ok)
+		}
+	}
 }

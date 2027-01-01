@@ -130,7 +130,8 @@ chooses several: Tab or a click ticks an item, and Enter confirms. With `Other`,
 the last line offers the typed text, and `Typed` returns it:
 
 ```go
-files := &widget.Picker{Title: "stage", Items: items, Ticked: map[string]bool{"a.go": true}, Style: style}
+files := &widget.Picker{Title: "stage", Items: items, Style: style,
+    Ticked: map[string]bool{"a.go": true}, TickedMarker: "[x] ", UntickedMarker: "[ ] "}
 // after Key reports done and ok: files.Ticked holds the ticked items
 fruit := &widget.Picker{Title: "fruit", Items: items, Other: true, Style: style}
 // after Key reports done and ok:
@@ -178,8 +179,6 @@ style := widget.Style{
     BorderSGR:      "\x1b[38;5;240m",
     Marker:         "  ",
     SelectedMarker: "> ",
-    Ticked:         "[x] ", // for a Picker with several choices
-    Unticked:       "[ ] ",
     SelectedSGR:    "\x1b[7m",
 }
 picker := &widget.Picker{Title: "choose", Items: items, Style: style}

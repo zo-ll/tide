@@ -2,10 +2,12 @@ package widget
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/zo-ll/tide/input"
 	"github.com/zo-ll/tide/screen"
+	"github.com/zo-ll/tide/text"
 )
 
 // Picker is a searchable, scrollable list. Typed text filters the items.
@@ -21,13 +23,18 @@ type Picker struct {
 	// unticks the selected item and goes to the next one, Shift+Tab to the one
 	// before, and a click ticks or unticks an item. Enter then confirms, also
 	// with nothing ticked, and Ticked holds the ticked items. The program can
-	// tick items before. An item that the filter hides stays ticked.
+	// tick items before. An item that the filter hides stays ticked, and so does
+	// one that the program takes out of Items.
 	Ticked map[string]bool
+	// TickedMarker goes before each ticked item, after the Marker of Style, and
+	// UntickedMarker before the others, such as "[x] " and "[ ] ".
+	TickedMarker, UntickedMarker string
 	// Other, without Ticked, lets the user answer with the typed text: after the
 	// items comes a line for it, unless it is empty. Typed returns the text.
 	Other bool
 	query string
-	idx   int
+	idx   int  // the selected item
+	typed bool // the user moved to the line for the typed text
 	// hidden: the last Draw had no room for an item, so Enter picks
 	// nothing rather than an item the user cannot see.
 	hidden bool
@@ -35,16 +42,18 @@ type Picker struct {
 	// rows lines from line y, w columns from column x, the first of them item
 	// start.
 	box  struct{ x, y, w, h int }
-	list struct{ x, y, w, rows, start int }
+	list struct {
+		x, y, w, rows, start int
+		drawn                []string // the items in the rows
+		typed                bool     // after them came the line for the typed text, query
+		query                string
+	}
 }
 
 // Key handles a key. When done, ok tells whether the user picked an item, and
 // Choice returns it, or confirmed in the way that Ticked and Other tell.
 func (p *Picker) Key(k input.Key) (done, ok bool) {
 	shown := p.shown()
-	query := p.query
-	// The user moved to the line for the typed text, after an item.
-	typed := len(shown) > 0 && p.idx == len(shown)
 	switch {
 	case k.Name == input.KeyEnter:
 		if p.hidden {
@@ -56,27 +65,24 @@ func (p *Picker) Key(k input.Key) (done, ok bool) {
 	case p.Ticked != nil && k.Name == input.KeyTab:
 		p.tick(shown)
 		if k.Mods&input.ModShift != 0 {
-			p.idx--
+			p.move(shown, -1)
 		} else {
-			p.idx++
+			p.move(shown, 1)
 		}
 	case k.Name == input.KeyUp || k.Mods&input.ModCtrl != 0 && k.Rune == 'p':
-		p.idx--
+		p.move(shown, -1)
 	case k.Name == input.KeyDown || k.Mods&input.ModCtrl != 0 && k.Rune == 'n':
-		p.idx++
+		p.move(shown, 1)
 	case k.Name == input.KeyPageUp:
-		p.idx -= 10
+		p.move(shown, -10)
 	case k.Name == input.KeyPageDown:
-		p.idx += 10
+		p.move(shown, 10)
 	case k.Name == input.KeyBackspace:
 		p.query, _ = cutLast(p.query)
 	case k.Text() != "":
 		p.query += k.Text()
 	}
-	if shown = p.shown(); typed && p.query != query { // stay on that line
-		p.idx = p.lines(shown) - 1
-		p.shown()
-	}
+	p.shown() // the selection stays on a line that shows
 	return false, false
 }
 
@@ -88,27 +94,65 @@ func (p *Picker) Mouse(m input.Mouse) (done, ok bool) {
 	shown := p.shown()
 	switch {
 	case m.Wheel != 0:
-		p.idx += m.Wheel
-		p.shown()
+		p.move(shown, m.Wheel)
 	case !m.Press || m.Motion || m.Button != 0 || m.WheelX != 0:
 	case m.X < p.box.x || m.X >= p.box.x+p.box.w || m.Y < p.box.y || m.Y >= p.box.y+p.box.h:
 		return true, false
 	case m.X >= p.list.x && m.X < p.list.x+p.list.w && m.Y >= p.list.y && m.Y < p.list.y+p.list.rows:
-		if i := p.list.start + m.Y - p.list.y; i < p.lines(shown) {
-			p.idx = i
-			if p.Ticked != nil {
-				p.tick(shown)
-				return false, false
-			}
-			return true, true
+		if !p.selectRow(shown, m.Y-p.list.y) {
+			break
 		}
+		if p.Ticked != nil {
+			p.tick(shown)
+			break
+		}
+		return true, true
 	}
 	return false, false
 }
 
+// selectRow selects what the last Draw put in a row, and reports whether the
+// list still has it: the program can have changed the items since.
+func (p *Picker) selectRow(shown []string, row int) bool {
+	if row >= len(p.list.drawn) {
+		if row > len(p.list.drawn) || !p.list.typed || p.query != p.list.query || p.lines(shown) == len(shown) {
+			return false
+		}
+		p.typed = true
+		return true
+	}
+	item, i := p.list.drawn[row], p.list.start+row
+	if i >= len(shown) || shown[i] != item {
+		if i = slices.Index(shown, item); i < 0 {
+			return false
+		}
+	}
+	p.idx, p.typed = i, false
+	return true
+}
+
+// selected returns the line that is selected: the index of an item, or
+// len(shown) for the typed text. That line is also selected if no item shows.
+func (p *Picker) selected(shown []string) int {
+	if p.lines(shown) > len(shown) && (p.typed || len(shown) == 0) {
+		return len(shown)
+	}
+	return p.idx
+}
+
+// move moves the selection by n lines.
+func (p *Picker) move(shown []string, n int) {
+	to := min(max(p.selected(shown)+n, 0), max(p.lines(shown)-1, 0))
+	if to < len(shown) {
+		p.idx, p.typed = to, false
+	} else if len(shown) > 0 {
+		p.typed = true
+	}
+}
+
 // tick ticks the selected item, or unticks it.
 func (p *Picker) tick(shown []string) {
-	if p.hidden || p.idx >= len(shown) {
+	if p.hidden || len(shown) == 0 {
 		return
 	}
 	if item := shown[p.idx]; p.Ticked[item] {
@@ -119,9 +163,9 @@ func (p *Picker) tick(shown []string) {
 }
 
 // Typed returns the typed text if its line is the selected one (see Other).
-func (p *Picker) Typed() (text string, ok bool) {
+func (p *Picker) Typed() (typed string, ok bool) {
 	shown := p.shown()
-	if p.idx < len(shown) || p.lines(shown) == len(shown) {
+	if p.lines(shown) == len(shown) || p.selected(shown) < len(shown) {
 		return "", false
 	}
 	return p.query, true
@@ -139,7 +183,7 @@ func (p *Picker) lines(shown []string) int {
 // Choice returns the selected item, or "" if no item matches the filter or the
 // line for the typed text is selected.
 func (p *Picker) Choice() string {
-	if shown := p.shown(); p.idx < len(shown) {
+	if shown := p.shown(); p.selected(shown) < len(shown) {
 		return shown[p.idx]
 	}
 	return ""
@@ -150,7 +194,8 @@ func (p *Picker) Choice() string {
 // so each use of the list clamps the selection again.
 func (p *Picker) shown() []string {
 	shown := p.filtered()
-	p.idx = min(max(p.idx, 0), max(p.lines(shown)-1, 0))
+	p.idx = min(max(p.idx, 0), max(len(shown)-1, 0))
+	p.typed = p.typed && p.lines(shown) > len(shown)
 	return shown
 }
 
@@ -174,7 +219,7 @@ func (p *Picker) Draw(f *screen.Frame) {
 	s := p.Style
 	x, y, w, h := modalBox(f, s, 92, max(p.lines(shown), 1)+2, p.Title)
 	p.box.x, p.box.y, p.box.w, p.box.h = x-2, y-1, w+4, h+2
-	p.list.rows = 0
+	p.list.rows, p.list.drawn, p.list.typed, p.list.query = 0, p.list.drawn[:0], false, p.query
 	f.Text(x, y, fit("search: "+p.query, w), s.TextSGR)
 	gap := 2 // a blank row under the search field, when there is room
 	if h < 3 {
@@ -183,37 +228,50 @@ func (p *Picker) Draw(f *screen.Frame) {
 	rows := h - gap
 	// With no item to show, there is nothing to hide: Enter picks nothing
 	// and ends.
-	p.hidden = rows < 1 && (p.lines(shown) > 0 || p.Ticked != nil)
+	p.hidden = rows < 1 && p.lines(shown) > 0
+	ticked := 0
+	for _, is := range p.Ticked {
+		if is {
+			ticked++
+		}
+	}
+	if p.Ticked != nil || p.Other {
+		marks := text.DisplayWidth(s.SelectedMarker)
+		if p.Ticked != nil {
+			marks += text.DisplayWidth(p.TickedMarker)
+		}
+		p.hidden = (rows < 1 || w <= marks) && (p.lines(shown) > 0 || ticked > 0)
+	}
 	if p.hidden {
 		f.Text(x, y, fit("terminal too small", w), s.TextSGR)
 	}
-	if rows < 1 {
+	if rows < 1 || p.hidden {
 		return
 	}
 	if gap == 2 && p.Ticked != nil {
-		n := 0
-		for _, item := range p.Items {
-			if p.Ticked[item] {
-				n++
-			}
-		}
-		f.Text(x, y+1, fit(fmt.Sprintf("%d chosen. Tab chooses, Enter confirms", n), w), s.TextSGR)
+		f.Text(x, y+1, fit(fmt.Sprintf("%d chosen. Tab chooses, Enter confirms", ticked), w), s.TextSGR)
 	}
-	start := max(0, p.idx-rows+1)
+	at := p.selected(shown)
+	start := max(0, at-rows+1)
 	p.list.x, p.list.y, p.list.w, p.list.rows, p.list.start = x, y+gap, w, rows, start
 	for i := 0; i < rows && start+i < p.lines(shown); i++ {
 		marker, sgr := s.Marker, s.TextSGR
-		if start+i == p.idx {
+		if start+i == at {
 			marker, sgr = s.SelectedMarker, s.SelectedSGR
 		}
 		line := marker
+		if start+i < len(shown) {
+			p.list.drawn = append(p.list.drawn, shown[start+i])
+		} else {
+			p.list.typed = true
+		}
 		switch {
 		case start+i == len(shown):
 			line += `Use "` + p.query + `"`
 		case p.Ticked[shown[start+i]]:
-			line += s.Ticked + shown[start+i]
+			line += p.TickedMarker + shown[start+i]
 		case p.Ticked != nil:
-			line += s.Unticked + shown[start+i]
+			line += p.UntickedMarker + shown[start+i]
 		default:
 			line += shown[start+i]
 		}
