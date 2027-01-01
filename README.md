@@ -142,6 +142,8 @@ if text, ok := fruit.Typed(); ok {
 }
 ```
 
+`Paste` adds pasted text to the filter.
+
 To make no new memory for each frame, keep one buffer, append the frame to
 it with `AppendFlush`, and write it in one call. The bytes are those of
 `Flush`. You own the buffer; tide keeps no reference to it. After a frame that

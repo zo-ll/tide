@@ -35,6 +35,14 @@ type Picker struct {
 	query string
 	idx   int  // the selected item
 	typed bool // the user moved to the line for the typed text
+	// last is the answer that was selected after the last Draw or key, and
+	// room the space for the list in the last Draw. Only for Ticked and Other.
+	last answer
+	room struct {
+		drawn bool
+		w     int
+		rows  bool // for at least one line
+	}
 	// hidden: the last Draw had no room for an item, so Enter picks
 	// nothing rather than an item the user cannot see.
 	hidden bool
@@ -50,19 +58,110 @@ type Picker struct {
 	}
 }
 
+// answer is the selected line of a Picker: an item, the typed text, or nothing.
+type answer struct {
+	known, item, typed bool
+	text               string // of the item
+}
+
+// more reports whether the picker takes other answers than one item.
+func (p *Picker) more() bool { return p.Ticked != nil || p.Other }
+
+// note keeps the selected answer for follow.
+func (p *Picker) note(shown []string) {
+	p.last = answer{known: true}
+	if at := p.selected(shown); at < len(shown) {
+		p.last.item, p.last.text = true, shown[at]
+	} else {
+		p.last.typed = p.lines(shown) > len(shown)
+	}
+}
+
+// follow selects the last answer again if the program changed the items since.
+// It reports false if that answer is gone: the user does not know yet what is
+// selected now.
+func (p *Picker) follow(shown []string) bool {
+	switch {
+	case !p.more() || !p.last.known:
+	case p.last.typed:
+		p.typed = p.typed || len(shown) > 0
+		return p.lines(shown) > len(shown)
+	case !p.last.item:
+		return p.lines(shown) == 0
+	case p.selected(shown) >= len(shown) || shown[p.idx] != p.last.text:
+		i := slices.Index(shown, p.last.text)
+		if i < 0 {
+			return false
+		}
+		p.idx, p.typed = i, false
+	}
+	return true
+}
+
+// unseen reports whether the terminal is too small to show the answer.
+func (p *Picker) unseen(shown []string) bool {
+	if !p.more() {
+		return p.hidden
+	}
+	at, lines := p.selected(shown), p.lines(shown)
+	if !p.room.drawn || lines == 0 && p.ticks() == 0 {
+		return false
+	}
+	need := text.DisplayWidth(p.Style.SelectedMarker)
+	if p.Ticked != nil {
+		need += max(text.DisplayWidth(p.TickedMarker), text.DisplayWidth(p.UntickedMarker))
+	}
+	first := 1
+	switch {
+	case at < len(shown):
+		_, first = text.Grapheme(shown[at])
+	case lines > len(shown):
+		need += len(useText)
+		_, first = text.Grapheme(p.query)
+	}
+	return !p.room.rows || p.room.w < need+max(first, 1)
+}
+
+// useText comes before the typed text on its line.
+const useText = `Use "`
+
+// ticks returns how many items are ticked.
+func (p *Picker) ticks() (n int) {
+	for _, is := range p.Ticked {
+		if is {
+			n++
+		}
+	}
+	return n
+}
+
+// Paste adds pasted text, such as Event.Paste, to the typed text. Line breaks
+// and control characters are as for Field.Paste.
+func (p *Picker) Paste(s string) {
+	p.follow(p.shown())
+	fd := NewField(p.query)
+	fd.Paste(s)
+	p.query = fd.Text()
+	p.note(p.shown())
+}
+
 // Key handles a key. When done, ok tells whether the user picked an item, and
 // Choice returns it, or confirmed in the way that Ticked and Other tell.
 func (p *Picker) Key(k input.Key) (done, ok bool) {
 	shown := p.shown()
+	known := p.follow(shown)
 	switch {
 	case k.Name == input.KeyEnter:
-		if p.hidden {
+		if p.unseen(shown) || !known && p.Ticked == nil {
 			return false, false
 		}
 		return true, p.Ticked != nil || p.lines(shown) > 0
 	case k.Name == input.KeyEscape || k.Mods&input.ModCtrl != 0 && k.Rune == 'c':
 		return true, false
 	case p.Ticked != nil && k.Name == input.KeyTab:
+		if !known {
+			return false, false
+		}
 		p.tick(shown)
 		if k.Mods&input.ModShift != 0 {
 			p.move(shown, -1)
@@ -82,7 +181,7 @@ func (p *Picker) Key(k input.Key) (done, ok bool) {
 	case k.Text() != "":
 		p.query += k.Text()
 	}
-	p.shown() // the selection stays on a line that shows
+	p.note(p.shown()) // the selection stays on a line that shows
 	return false, false
 }
 
@@ -92,14 +191,20 @@ func (p *Picker) Key(k input.Key) (done, ok bool) {
 // selection. The results are as for Key.
 func (p *Picker) Mouse(m input.Mouse) (done, ok bool) {
 	shown := p.shown()
+	p.follow(shown)
 	switch {
 	case m.Wheel != 0:
 		p.move(shown, m.Wheel)
+		p.note(shown)
 	case !m.Press || m.Motion || m.Button != 0 || m.WheelX != 0:
 	case m.X < p.box.x || m.X >= p.box.x+p.box.w || m.Y < p.box.y || m.Y >= p.box.y+p.box.h:
 		return true, false
 	case m.X >= p.list.x && m.X < p.list.x+p.list.w && m.Y >= p.list.y && m.Y < p.list.y+p.list.rows:
 		if !p.selectRow(shown, m.Y-p.list.y) {
+			break
+		}
+		p.note(shown)
+		if p.more() && p.unseen(shown) {
 			break
 		}
 		if p.Ticked != nil {
@@ -152,7 +257,7 @@ func (p *Picker) move(shown []string, n int) {
 
 // tick ticks the selected item, or unticks it.
 func (p *Picker) tick(shown []string) {
-	if p.hidden || len(shown) == 0 {
+	if len(shown) == 0 || p.unseen(shown) {
 		return
 	}
 	if item := shown[p.idx]; p.Ticked[item] {
@@ -165,6 +270,7 @@ func (p *Picker) tick(shown []string) {
 // Typed returns the typed text if its line is the selected one (see Other).
 func (p *Picker) Typed() (typed string, ok bool) {
 	shown := p.shown()
+	p.follow(shown)
 	if p.lines(shown) == len(shown) || p.selected(shown) < len(shown) {
 		return "", false
 	}
@@ -183,7 +289,9 @@ func (p *Picker) lines(shown []string) int {
 // Choice returns the selected item, or "" if no item matches the filter or the
 // line for the typed text is selected.
 func (p *Picker) Choice() string {
-	if shown := p.shown(); p.selected(shown) < len(shown) {
+	shown := p.shown()
+	p.follow(shown)
+	if p.selected(shown) < len(shown) {
 		return shown[p.idx]
 	}
 	return ""
@@ -216,6 +324,8 @@ func (p *Picker) filtered() []string {
 // Draw draws the picker in the middle of f.
 func (p *Picker) Draw(f *screen.Frame) {
 	shown := p.shown()
+	p.follow(shown)
+	p.note(shown)
 	s := p.Style
 	x, y, w, h := modalBox(f, s, 92, max(p.lines(shown), 1)+2, p.Title)
 	p.box.x, p.box.y, p.box.w, p.box.h = x-2, y-1, w+4, h+2
@@ -229,19 +339,8 @@ func (p *Picker) Draw(f *screen.Frame) {
 	// With no item to show, there is nothing to hide: Enter picks nothing
 	// and ends.
 	p.hidden = rows < 1 && p.lines(shown) > 0
-	ticked := 0
-	for _, is := range p.Ticked {
-		if is {
-			ticked++
-		}
-	}
-	if p.Ticked != nil || p.Other {
-		marks := text.DisplayWidth(s.SelectedMarker)
-		if p.Ticked != nil {
-			marks += text.DisplayWidth(p.TickedMarker)
-		}
-		p.hidden = (rows < 1 || w <= marks) && (p.lines(shown) > 0 || ticked > 0)
-	}
+	p.room.drawn, p.room.w, p.room.rows = true, w, f.Rows-4 >= 2 // as modalBox
+	p.hidden = p.hidden || p.more() && p.unseen(shown)
 	if p.hidden {
 		f.Text(x, y, fit("terminal too small", w), s.TextSGR)
 	}
@@ -249,7 +348,7 @@ func (p *Picker) Draw(f *screen.Frame) {
 		return
 	}
 	if gap == 2 && p.Ticked != nil {
-		f.Text(x, y+1, fit(fmt.Sprintf("%d chosen. Tab chooses, Enter confirms", ticked), w), s.TextSGR)
+		f.Text(x, y+1, fit(fmt.Sprintf("%d chosen. Tab chooses, Enter confirms", p.ticks()), w), s.TextSGR)
 	}
 	at := p.selected(shown)
 	start := max(0, at-rows+1)
@@ -267,7 +366,7 @@ func (p *Picker) Draw(f *screen.Frame) {
 		}
 		switch {
 		case start+i == len(shown):
-			line += `Use "` + p.query + `"`
+			line += useText + p.query + `"`
 		case p.Ticked[shown[start+i]]:
 			line += p.TickedMarker + shown[start+i]
 		case p.Ticked != nil:

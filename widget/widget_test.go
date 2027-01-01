@@ -602,3 +602,89 @@ func TestPickerTickedWithoutRoom(t *testing.T) {
 		}
 	}
 }
+
+// Between a change of the items and the next Draw, a key is about the answer
+// that the user sees.
+func TestPickerKeysAfterChangedItems(t *testing.T) {
+	tab, enter := input.Key{Name: input.KeyTab}, input.Key{Name: input.KeyEnter}
+	draw := func(p *Picker) *Picker { p.Draw(screen.NewFrame(60, 12)); return p }
+	multi := func() *Picker {
+		p := &Picker{Items: []string{"alpha", "beta"}, Ticked: map[string]bool{}}
+		p.Key(input.Key{Name: input.KeyDown})
+		return draw(p)
+	}
+	p := multi()
+	p.Items = []string{"alpha", "gamma"}
+	p.Key(tab)
+	p.Key(tab)
+	if len(p.Ticked) != 0 {
+		t.Errorf("Tab after beta is gone ticks %v", p.Ticked)
+	}
+	draw(p).Key(tab)
+	if ticked(p) != "gamma" {
+		t.Errorf("Tab after the draw ticks %v", p.Ticked)
+	}
+	p = multi()
+	p.Items = []string{"beta", "alpha"}
+	p.Key(tab)
+	if ticked(p) != "beta" {
+		t.Errorf("Tab after a swap ticks %v", p.Ticked)
+	}
+
+	p = &Picker{Items: []string{"alpha"}, Other: true}
+	p.Paste("al\n")
+	if text, ok := p.Typed(); ok || p.Choice() != "alpha" {
+		t.Errorf("paste selects %q %q", p.Choice(), text)
+	}
+	draw(p)
+	p.Items = nil
+	if done, _ := p.Key(enter); done {
+		t.Error("Enter takes the text after alpha is gone")
+	}
+	if done, ok := draw(p).Key(enter); !done || !ok {
+		t.Error("Enter after the draw does not take the text")
+	}
+
+	p = &Picker{Items: []string{"alpha"}, Other: true}
+	p.Paste("red")
+	draw(p)
+	p.Items = []string{"redwood"}
+	if done, ok := p.Key(enter); !done || !ok || p.Choice() != "" {
+		t.Errorf("Enter on the text gives %v %v %q", done, ok, p.Choice())
+	}
+	// Typed keys are about the new items, also without a Draw between them.
+	p = draw(&Picker{Items: []string{"alpha", "beta"}, Other: true})
+	p.Key(input.Key{Rune: 'b'})
+	if done, _ := p.Key(enter); !done || p.Choice() != "beta" {
+		t.Errorf("b and Enter: %v %q", done, p.Choice())
+	}
+}
+
+// What the last Draw had no room for is not ticked or confirmed, also if a key
+// changed the list since.
+func TestPickerAnswerWithoutRoom(t *testing.T) {
+	tab, enter := input.Key{Name: input.KeyTab}, input.Key{Name: input.KeyEnter}
+	style := Style{Marker: "  ", SelectedMarker: "> "}
+	for cols, want := range map[int]string{11: "", 12: "漢字"} {
+		p := &Picker{Items: []string{"漢字"}, Ticked: map[string]bool{}, TickedMarker: "[x] ", UntickedMarker: "[ ] ", Style: style}
+		p.Draw(screen.NewFrame(cols, 12))
+		p.Key(tab)
+		if ticked(p) != want {
+			t.Errorf("%d columns: ticked %q", cols, ticked(p))
+		}
+		p2 := &Picker{Other: true, Style: style}
+		p2.Paste("red")
+		p2.Draw(screen.NewFrame(cols, 12))
+		if done, _ := p2.Key(enter); done != (want != "") {
+			t.Errorf("%d columns: Enter on the text: done %v", cols, done)
+		}
+	}
+	p := &Picker{Items: []string{"alpha"}, Ticked: map[string]bool{}}
+	p.Key(input.Key{Rune: 'z'})
+	p.Draw(screen.NewFrame(60, 5))
+	p.Key(input.Key{Name: input.KeyBackspace})
+	p.Key(tab)
+	if done, _ := p.Key(enter); done || len(p.Ticked) > 0 {
+		t.Errorf("after the filter changed: done %v, ticked %v", done, p.Ticked)
+	}
+}
