@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zo-ll/tide/input"
 	"github.com/zo-ll/tide/screen"
@@ -416,5 +417,350 @@ func TestPickerMouse(t *testing.T) {
 	p.Draw(screen.NewFrame(20, 8))
 	if done, _ := p.Mouse(click(4, 4)); done {
 		t.Error("a click without an item picked one")
+	}
+}
+
+// With Ticked, the user chooses several items, also over several filters.
+func TestPickerTicked(t *testing.T) {
+	shiftTab := input.Key{Name: input.KeyTab, Mods: input.ModShift}
+	for _, c := range []struct {
+		script, want string
+		ok           bool
+	}{
+		{"{enter}", "beta", true}, // ticked at the start
+		{"{tab}{enter}", "alpha beta", true},
+		{"{tab}{tab}{enter}", "alpha", true}, // Tab goes to the next item, and unticks it
+		{"gam{tab}{backspace}{backspace}{backspace}{enter}", "beta gamma", true},
+		{"gam{tab}{tab}{enter}", "beta", true}, // the only match, twice
+		{"zzz{tab}{enter}", "beta", true},
+		{"{tab}{escape}", "alpha beta", false},
+	} {
+		p := &Picker{Items: []string{"alpha", "beta", "gamma"}, Ticked: map[string]bool{"beta": true}}
+		if ok := run(t, p.Key, c.script); ok != c.ok || ticked(p) != c.want {
+			t.Errorf("%q: ok=%v ticked %q, want %v %q", c.script, ok, ticked(p), c.ok, c.want)
+		}
+	}
+	p := &Picker{Items: []string{"alpha", "beta", "gamma"}, Ticked: map[string]bool{}}
+	run := func(k input.Key) { p.Key(k) }
+	run(input.Key{Name: input.KeyDown})
+	run(shiftTab)
+	if ticked(p) != "beta" || p.Choice() != "alpha" {
+		t.Errorf("Shift+Tab: ticked %q, selected %q", ticked(p), p.Choice())
+	}
+}
+
+func ticked(p *Picker) string {
+	var out []string
+	for _, item := range p.Items {
+		if p.Ticked[item] {
+			out = append(out, item)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+func TestPickerTickedMouseAndDraw(t *testing.T) {
+	p := &Picker{Items: []string{"alpha", "beta"}, Ticked: map[string]bool{}, TickedMarker: "[x] ", UntickedMarker: "[ ] "}
+	f := screen.NewFrame(60, 12)
+	p.Draw(f)
+	click := input.Mouse{X: p.list.x, Y: p.list.y + 1, Press: true}
+	if done, _ := p.Mouse(click); done || ticked(p) != "beta" {
+		t.Fatalf("click: done %v, ticked %q", done, ticked(p))
+	}
+	f = screen.NewFrame(60, 12)
+	p.Draw(f)
+	all := frameText(f)
+	for _, want := range []string{"[ ] alpha", "[x] beta", "1 chosen"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("no %q in\n%s", want, all)
+		}
+	}
+	// With no room for an item, Enter and Tab do nothing that the user cannot see.
+	p.Draw(screen.NewFrame(60, 5))
+	p.Key(input.Key{Name: input.KeyTab})
+	if done, _ := p.Key(input.Key{Name: input.KeyEnter}); done || ticked(p) != "beta" {
+		t.Errorf("short terminal: done %v, ticked %q", done, ticked(p))
+	}
+}
+
+// With Other, the line after the items offers the typed text.
+func TestPickerOther(t *testing.T) {
+	for _, c := range []struct {
+		script, choice, typed string
+		ok                    bool
+	}{
+		{"{enter}", "alpha", "", true},
+		{"{down}{down}{down}{enter}", "beta", "", true}, // nothing typed: no line for it
+		{"al{enter}", "alpha", "", true},
+		{"al{down}{enter}", "", "al", true},
+		{"al{down}{up}{enter}", "alpha", "", true},
+		{" new {enter}", "", " new ", true},
+		{"al{down}{backspace}{enter}", "", "a", true},                // more items match, and the line stays selected
+		{"al{down}{backspace}{backspace}{enter}", "alpha", "", true}, // no text: back to the item
+		{"zz{backspace}{backspace}al{enter}", "alpha", "", true},
+		{"{down}b{enter}", "beta", "", true}, // the only match stays selected
+		{"zz{down}{backspace}{backspace}al{enter}", "alpha", "", true},
+		{"new{escape}", "", "new", false},
+	} {
+		p := &Picker{Items: []string{"alpha", "beta"}, Other: true}
+		ok := run(t, p.Key, c.script)
+		typed, is := p.Typed()
+		if ok != c.ok || p.Choice() != c.choice || typed != c.typed || is != (c.typed != "") {
+			t.Errorf("%q: ok=%v choice %q typed %q %v, want %v %q %q", c.script, ok, p.Choice(), typed, is, c.ok, c.choice, c.typed)
+		}
+	}
+	p := &Picker{Items: []string{"alpha", "beta"}, Other: true}
+	p.Key(input.Key{Rune: 'a'})
+	f := screen.NewFrame(60, 12)
+	p.Draw(f)
+	if all := frameText(f); !strings.Contains(all, `Use "a"`) {
+		t.Errorf("no line for the text in\n%s", all)
+	}
+	if done, ok := p.Mouse(input.Mouse{X: p.list.x, Y: p.list.y + 2, Press: true}); !done || !ok {
+		t.Errorf("click on the line: %v %v", done, ok)
+	}
+	if text, ok := p.Typed(); text != "a" || !ok {
+		t.Errorf("click on the line gives %q %v", text, ok)
+	}
+}
+
+func frameText(f *screen.Frame) string {
+	var b strings.Builder
+	for y := range f.Rows {
+		for x := range f.Cols {
+			b.WriteString(cmp.Or(f.At(x, y).Ch, " "))
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+// The program changes the items while the picker is open: the line for the typed
+// text stays selected, and a click is about what the user saw.
+func TestPickerChangedItems(t *testing.T) {
+	typedA := func() *Picker {
+		p := &Picker{Items: []string{"alpha", "beta"}, Other: true}
+		p.Key(input.Key{Rune: 'a'})
+		p.Draw(screen.NewFrame(60, 12))
+		return p
+	}
+	click := func(p *Picker, row int) (bool, bool) {
+		return p.Mouse(input.Mouse{X: p.list.x, Y: p.list.y + row, Press: true})
+	}
+	p := typedA()
+	p.Key(input.Key{Name: input.KeyPageDown})
+	p.Items = []string{"alpha", "beta", "gamma"}
+	if text, ok := p.Typed(); text != "a" || !ok {
+		t.Errorf("more items: %q %v, item %q", text, ok, p.Choice())
+	}
+	p = typedA()
+	p.Items = []string{"alpha"}
+	if done, _ := click(p, 1); done {
+		t.Error("a click on an item that is gone ends the picker")
+	}
+	p.Items = []string{"new a", "alpha", "beta"}
+	if done, ok := click(p, 1); !done || !ok || p.Choice() != "beta" {
+		t.Errorf("a click on an item that moved: %v %v %q", done, ok, p.Choice())
+	}
+	if done, ok := click(p, 2); !done || !ok || p.Choice() != "" {
+		t.Errorf("a click on the line for the text that moved: %v %v %q", done, ok, p.Choice())
+	}
+	p = typedA()
+	p.Key(input.Key{Rune: 'l'})
+	if done, _ := click(p, 2); done {
+		t.Error("a click on a text that changed ends the picker")
+	}
+
+	p = &Picker{Items: []string{"alpha", "beta"}, Ticked: map[string]bool{"alpha": true, "beta": false}}
+	p.Draw(screen.NewFrame(60, 12))
+	p.Items = []string{"alpha", "gamma"}
+	click(p, 1)
+	if len(p.Ticked) != 2 || p.Ticked["gamma"] {
+		t.Errorf("a click on an item that is gone: ticked %v", p.Ticked)
+	}
+	p.Items = []string{"gamma"}
+	f := screen.NewFrame(60, 12)
+	p.Draw(f)
+	if all := frameText(f); !strings.Contains(all, "1 chosen") {
+		t.Errorf("the count is not that of Ticked %v in\n%s", p.Ticked, all)
+	}
+}
+
+// Nothing is ticked or confirmed that the user cannot see.
+func TestPickerTickedWithoutRoom(t *testing.T) {
+	tab, enter := input.Key{Name: input.KeyTab}, input.Key{Name: input.KeyEnter}
+	for _, size := range [][2]int{{4, 12}, {60, 5}} {
+		p := &Picker{Items: []string{"alpha"}, Ticked: map[string]bool{}, TickedMarker: "[x] ", UntickedMarker: "[ ] "}
+		p.Draw(screen.NewFrame(size[0], size[1]))
+		p.Key(tab)
+		if done, _ := p.Key(enter); done || len(p.Ticked) > 0 {
+			t.Errorf("%v: done %v, ticked %v", size, done, p.Ticked)
+		}
+		p.Key(input.Key{Rune: 'z'}) // no match and no tick: nothing to hide
+		p.Draw(screen.NewFrame(size[0], size[1]))
+		if done, ok := p.Key(enter); !done || !ok {
+			t.Errorf("%v: an empty answer: %v %v", size, done, ok)
+		}
+	}
+}
+
+// Between a change of the items and the next Draw, a key is about the answer
+// that the user sees.
+func TestPickerKeysAfterChangedItems(t *testing.T) {
+	tab, enter := input.Key{Name: input.KeyTab}, input.Key{Name: input.KeyEnter}
+	draw := func(p *Picker) *Picker { p.Draw(screen.NewFrame(60, 12)); return p }
+	multi := func() *Picker {
+		p := &Picker{Items: []string{"alpha", "beta"}, Ticked: map[string]bool{}}
+		p.Key(input.Key{Name: input.KeyDown})
+		return draw(p)
+	}
+	p := multi()
+	p.Items = []string{"alpha", "gamma"}
+	p.Key(tab)
+	p.Key(tab)
+	if len(p.Ticked) != 0 {
+		t.Errorf("Tab after beta is gone ticks %v", p.Ticked)
+	}
+	draw(p).Key(tab)
+	if ticked(p) != "gamma" {
+		t.Errorf("Tab after the draw ticks %v", p.Ticked)
+	}
+	p = multi()
+	p.Items = []string{"beta", "alpha"}
+	p.Key(tab)
+	if ticked(p) != "beta" {
+		t.Errorf("Tab after a swap ticks %v", p.Ticked)
+	}
+
+	p = &Picker{Items: []string{"alpha"}, Other: true}
+	p.Paste("al\n")
+	if text, ok := p.Typed(); ok || p.Choice() != "alpha" {
+		t.Errorf("paste selects %q %q", p.Choice(), text)
+	}
+	draw(p)
+	p.Items = nil
+	if done, _ := p.Key(enter); done {
+		t.Error("Enter takes the text after alpha is gone")
+	}
+	if done, ok := draw(p).Key(enter); !done || !ok {
+		t.Error("Enter after the draw does not take the text")
+	}
+
+	p = &Picker{Items: []string{"alpha"}, Other: true}
+	p.Paste("red")
+	draw(p)
+	p.Items = []string{"redwood"}
+	if done, ok := p.Key(enter); !done || !ok || p.Choice() != "" {
+		t.Errorf("Enter on the text gives %v %v %q", done, ok, p.Choice())
+	}
+	// Typed keys are about the new items, also without a Draw between them.
+	p = draw(&Picker{Items: []string{"alpha", "beta"}, Other: true})
+	p.Key(input.Key{Rune: 'b'})
+	if done, _ := p.Key(enter); !done || p.Choice() != "beta" {
+		t.Errorf("b and Enter: %v %q", done, p.Choice())
+	}
+}
+
+// What the last Draw had no room for is not ticked or confirmed, also if a key
+// changed the list since.
+func TestPickerAnswerWithoutRoom(t *testing.T) {
+	tab, enter := input.Key{Name: input.KeyTab}, input.Key{Name: input.KeyEnter}
+	style := Style{Marker: "  ", SelectedMarker: "> "}
+	for cols, want := range map[int]string{11: "", 12: "漢字"} {
+		p := &Picker{Items: []string{"漢字"}, Ticked: map[string]bool{}, TickedMarker: "[x] ", UntickedMarker: "[ ] ", Style: style}
+		p.Draw(screen.NewFrame(cols, 12))
+		p.Key(tab)
+		if ticked(p) != want {
+			t.Errorf("%d columns: ticked %q", cols, ticked(p))
+		}
+		p2 := &Picker{Other: true, Style: style}
+		p2.Paste("red")
+		p2.Draw(screen.NewFrame(cols, 12))
+		if done, _ := p2.Key(enter); done != (want != "") {
+			t.Errorf("%d columns: Enter on the text: done %v", cols, done)
+		}
+	}
+	p := &Picker{Items: []string{"alpha"}, Ticked: map[string]bool{}}
+	p.Key(input.Key{Rune: 'z'})
+	p.Draw(screen.NewFrame(60, 5))
+	p.Key(input.Key{Name: input.KeyBackspace})
+	p.Key(tab)
+	if done, _ := p.Key(enter); done || len(p.Ticked) > 0 {
+		t.Errorf("after the filter changed: done %v, ticked %v", done, p.Ticked)
+	}
+}
+
+// A key or a paste that changes nothing does not make an answer known that the
+// user does not see yet.
+func TestPickerIdleKeysAfterChangedItems(t *testing.T) {
+	idle := map[string]func(p *Picker){
+		"backspace":   func(p *Picker) { p.Key(input.Key{Name: input.KeyBackspace}) },
+		"left":        func(p *Picker) { p.Key(input.Key{Name: input.KeyLeft}) },
+		"empty paste": func(p *Picker) { p.Paste("\t") },
+		"up":          func(p *Picker) { p.Key(input.Key{Name: input.KeyUp}) },
+		"down":        func(p *Picker) { p.Key(input.Key{Name: input.KeyDown}) },
+		"page down":   func(p *Picker) { p.Key(input.Key{Name: input.KeyPageDown}) },
+		"wheel up":    func(p *Picker) { p.Mouse(input.Mouse{Press: true, Wheel: -1}) },
+		"wheel down":  func(p *Picker) { p.Mouse(input.Mouse{Press: true, Wheel: 1}) },
+	}
+	for name, do := range idle {
+		p := &Picker{Items: []string{"alpha"}, Other: true}
+		p.Draw(screen.NewFrame(60, 12))
+		p.Items = []string{"gamma", "delta"}
+		do(p)
+		if done, _ := p.Key(input.Key{Name: input.KeyEnter}); done {
+			t.Errorf("%s: Enter takes %q", name, p.Choice())
+		}
+		// It also does not change what the next edit selects.
+		p = &Picker{Items: []string{"alpha", "beta"}, Other: true}
+		p.Key(input.Key{Rune: 'a'})
+		p.Draw(screen.NewFrame(60, 12))
+		p.Items = []string{"gamma", "camel"}
+		if name != "backspace" {
+			do(p)
+			p.Key(input.Key{Rune: 'm'})
+			if p.Choice() != "gamma" {
+				t.Errorf("%s and an edit: selected %q", name, p.Choice())
+			}
+		}
+		p = &Picker{Items: []string{"alpha"}, Ticked: map[string]bool{}}
+		p.Draw(screen.NewFrame(60, 12))
+		p.Items = []string{"gamma", "delta"}
+		do(p)
+		p.Key(input.Key{Name: input.KeyTab})
+		if len(p.Ticked) > 0 {
+			t.Errorf("%s: Tab ticks %v", name, p.Ticked)
+		}
+	}
+	p := &Picker{Items: []string{"alpha"}, Other: true}
+	p.Draw(screen.NewFrame(60, 12))
+	p.Key(input.Key{Name: input.KeyTab})
+	p.Items = []string{"gamma"}
+	p.Key(input.Key{Name: input.KeyTab}) // no key of this picker
+	if done, _ := p.Key(input.Key{Name: input.KeyEnter}); done {
+		t.Errorf("tab: Enter takes %q", p.Choice())
+	}
+}
+
+// The end of a long typed answer stays in view, as the user edits it there.
+func TestPickerOtherShowsTheEnd(t *testing.T) {
+	p := &Picker{Other: true}
+	p.Paste("/home/me/projects/some/long/folder/界界/production.toml")
+	f := screen.NewFrame(40, 12)
+	p.Draw(f)
+	if all := frameText(f); !strings.Contains(all, "search: ") || !strings.Contains(all, "production.toml") {
+		t.Errorf("no end of the text in\n%s", all)
+	}
+}
+
+// A very long typed text does not slow the draw.
+func TestPickerOtherDrawsALongTextFast(t *testing.T) {
+	p := &Picker{Other: true}
+	p.Paste(strings.Repeat("x", 100_000) + "end")
+	f := screen.NewFrame(40, 12)
+	start := time.Now()
+	p.Draw(f)
+	if d := time.Since(start); d > time.Second || !strings.Contains(frameText(f), "xend") {
+		t.Errorf("the draw took %v", d)
 	}
 }
