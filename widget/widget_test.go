@@ -711,6 +711,18 @@ func TestPickerIdleKeysAfterChangedItems(t *testing.T) {
 		if done, _ := p.Key(input.Key{Name: input.KeyEnter}); done {
 			t.Errorf("%s: Enter takes %q", name, p.Choice())
 		}
+		// It also does not change what the next edit selects.
+		p = &Picker{Items: []string{"alpha", "beta"}, Other: true}
+		p.Key(input.Key{Rune: 'a'})
+		p.Draw(screen.NewFrame(60, 12))
+		p.Items = []string{"gamma", "camel"}
+		if name != "backspace" {
+			do(p)
+			p.Key(input.Key{Rune: 'm'})
+			if p.Choice() != "gamma" {
+				t.Errorf("%s and an edit: selected %q", name, p.Choice())
+			}
+		}
 		p = &Picker{Items: []string{"alpha"}, Ticked: map[string]bool{}}
 		p.Draw(screen.NewFrame(60, 12))
 		p.Items = []string{"gamma", "delta"}

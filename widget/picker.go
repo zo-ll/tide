@@ -253,8 +253,12 @@ func (p *Picker) selected(shown []string) int {
 	return p.idx
 }
 
-// move moves the selection by n lines.
+// move moves the selection by n lines, unless the answer that the user sees is
+// gone.
 func (p *Picker) move(shown []string, n int) {
+	if !p.follow(shown) {
+		return
+	}
 	to := min(max(p.selected(shown)+n, 0), max(p.lines(shown)-1, 0))
 	if to < len(shown) {
 		p.idx, p.typed = to, false
