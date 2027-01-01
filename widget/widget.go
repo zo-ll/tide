@@ -27,7 +27,10 @@ type Style struct {
 	// Marker goes before each item of a Picker, and SelectedMarker before the
 	// selected one, such as "  " and "> ". Give them the same width.
 	Marker, SelectedMarker string
-	SelectedSGR            string // the selected item of a Picker, the selected answer of a Confirm
+	// Ticked goes before each item that is ticked in a Picker with several
+	// choices, and Unticked before the others, such as "[x] " and "[ ] ".
+	Ticked, Unticked string
+	SelectedSGR      string // the selected item of a Picker, the selected answer of a Confirm
 }
 
 // modalBox clears a box with a border and a title in the middle of f, at

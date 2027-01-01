@@ -418,3 +418,116 @@ func TestPickerMouse(t *testing.T) {
 		t.Error("a click without an item picked one")
 	}
 }
+
+// With Ticked, the user chooses several items, also over several filters.
+func TestPickerTicked(t *testing.T) {
+	shiftTab := input.Key{Name: input.KeyTab, Mods: input.ModShift}
+	for _, c := range []struct {
+		script, want string
+		ok           bool
+	}{
+		{"{enter}", "beta", true}, // ticked at the start
+		{"{tab}{enter}", "alpha beta", true},
+		{"{tab}{tab}{enter}", "alpha", true}, // Tab goes to the next item, and unticks it
+		{"gam{tab}{backspace}{backspace}{backspace}{enter}", "beta gamma", true},
+		{"gam{tab}{tab}{enter}", "beta", true}, // the only match, twice
+		{"zzz{tab}{enter}", "beta", true},
+		{"{tab}{escape}", "alpha beta", false},
+	} {
+		p := &Picker{Items: []string{"alpha", "beta", "gamma"}, Ticked: map[string]bool{"beta": true}}
+		if ok := run(t, p.Key, c.script); ok != c.ok || ticked(p) != c.want {
+			t.Errorf("%q: ok=%v ticked %q, want %v %q", c.script, ok, ticked(p), c.ok, c.want)
+		}
+	}
+	p := &Picker{Items: []string{"alpha", "beta", "gamma"}, Ticked: map[string]bool{}}
+	run := func(k input.Key) { p.Key(k) }
+	run(input.Key{Name: input.KeyDown})
+	run(shiftTab)
+	if ticked(p) != "beta" || p.Choice() != "alpha" {
+		t.Errorf("Shift+Tab: ticked %q, selected %q", ticked(p), p.Choice())
+	}
+}
+
+func ticked(p *Picker) string {
+	var out []string
+	for _, item := range p.Items {
+		if p.Ticked[item] {
+			out = append(out, item)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+func TestPickerTickedMouseAndDraw(t *testing.T) {
+	p := &Picker{Items: []string{"alpha", "beta"}, Ticked: map[string]bool{}, Style: Style{Ticked: "[x] ", Unticked: "[ ] "}}
+	f := screen.NewFrame(60, 12)
+	p.Draw(f)
+	click := input.Mouse{X: p.list.x, Y: p.list.y + 1, Press: true}
+	if done, _ := p.Mouse(click); done || ticked(p) != "beta" {
+		t.Fatalf("click: done %v, ticked %q", done, ticked(p))
+	}
+	f = screen.NewFrame(60, 12)
+	p.Draw(f)
+	all := frameText(f)
+	for _, want := range []string{"[ ] alpha", "[x] beta", "1 chosen"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("no %q in\n%s", want, all)
+		}
+	}
+	// With no room for an item, Enter and Tab do nothing that the user cannot see.
+	p.Draw(screen.NewFrame(60, 5))
+	p.Key(input.Key{Name: input.KeyTab})
+	if done, _ := p.Key(input.Key{Name: input.KeyEnter}); done || ticked(p) != "beta" {
+		t.Errorf("short terminal: done %v, ticked %q", done, ticked(p))
+	}
+}
+
+// With Other, the line after the items offers the typed text.
+func TestPickerOther(t *testing.T) {
+	for _, c := range []struct {
+		script, choice, typed string
+		ok                    bool
+	}{
+		{"{enter}", "alpha", "", true},
+		{"{down}{down}{down}{enter}", "beta", "", true}, // nothing typed: no line for it
+		{"al{enter}", "alpha", "", true},
+		{"al{down}{enter}", "", "al", true},
+		{"al{down}{up}{enter}", "alpha", "", true},
+		{" new {enter}", "", " new ", true},
+		{"al{down}{backspace}{enter}", "", "a", true}, // more items match, and the line stays selected
+		{"al{down}{backspace}{backspace}{enter}", "beta", "", true},
+		{"zz{backspace}{backspace}al{enter}", "alpha", "", true},
+		{"new{escape}", "", "new", false},
+	} {
+		p := &Picker{Items: []string{"alpha", "beta"}, Other: true}
+		ok := run(t, p.Key, c.script)
+		typed, is := p.Typed()
+		if ok != c.ok || p.Choice() != c.choice || typed != c.typed || is != (c.typed != "") {
+			t.Errorf("%q: ok=%v choice %q typed %q %v, want %v %q %q", c.script, ok, p.Choice(), typed, is, c.ok, c.choice, c.typed)
+		}
+	}
+	p := &Picker{Items: []string{"alpha", "beta"}, Other: true}
+	p.Key(input.Key{Rune: 'a'})
+	f := screen.NewFrame(60, 12)
+	p.Draw(f)
+	if all := frameText(f); !strings.Contains(all, `Use "a"`) {
+		t.Errorf("no line for the text in\n%s", all)
+	}
+	if done, ok := p.Mouse(input.Mouse{X: p.list.x, Y: p.list.y + 2, Press: true}); !done || !ok {
+		t.Errorf("click on the line: %v %v", done, ok)
+	}
+	if text, ok := p.Typed(); text != "a" || !ok {
+		t.Errorf("click on the line gives %q %v", text, ok)
+	}
+}
+
+func frameText(f *screen.Frame) string {
+	var b strings.Builder
+	for y := range f.Rows {
+		for x := range f.Cols {
+			b.WriteString(cmp.Or(f.At(x, y).Ch, " "))
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
+}

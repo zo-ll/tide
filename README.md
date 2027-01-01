@@ -125,6 +125,22 @@ if done, ok := picker.Key(ev.Key); done {
 picker.Draw(f)
 ```
 
+A `Picker` can take other answers than one item. With a `Ticked` map, the user
+chooses several: Tab or a click ticks an item, and Enter confirms. With `Other`,
+the last line offers the typed text, and `Typed` returns it:
+
+```go
+files := &widget.Picker{Title: "stage", Items: items, Ticked: map[string]bool{"a.go": true}, Style: style}
+// after Key reports done and ok: files.Ticked holds the ticked items
+fruit := &widget.Picker{Title: "fruit", Items: items, Other: true, Style: style}
+// after Key reports done and ok:
+if text, ok := fruit.Typed(); ok {
+    use(text)
+} else {
+    use(fruit.Choice())
+}
+```
+
 To make no new memory for each frame, keep one buffer, append the frame to
 it with `AppendFlush`, and write it in one call. The bytes are those of
 `Flush`. You own the buffer; tide keeps no reference to it. After a frame that
@@ -162,6 +178,8 @@ style := widget.Style{
     BorderSGR:      "\x1b[38;5;240m",
     Marker:         "  ",
     SelectedMarker: "> ",
+    Ticked:         "[x] ", // for a Picker with several choices
+    Unticked:       "[ ] ",
     SelectedSGR:    "\x1b[7m",
 }
 picker := &widget.Picker{Title: "choose", Items: items, Style: style}
