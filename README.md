@@ -194,6 +194,11 @@ tide is deliberately not:
 Small, stable core. One real consumer: [`trex`](https://github.com/zo-ll/trex).
 `Picker`/`Prompt`/`Confirm` are covered by scripted key tests.
 
+## Contributing
+
+Issues are welcome. Pull requests are not accepted.
+See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
+
 ## License
 
 MIT
