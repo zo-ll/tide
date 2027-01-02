@@ -2,6 +2,7 @@ package term
 
 import (
 	"encoding/base64"
+	"fmt"
 	"io"
 	"strings"
 	"unicode/utf8"
@@ -38,11 +39,19 @@ func QueryStatus(w io.Writer) error {
 
 // ReportStatus tells the terminal the status of a program. The terminal decides
 // how to show it. Terminals that do not know it ignore it. ReportStatus removes
-// control characters from the texts and cuts long ones.
+// control characters from the texts, cuts long ones, and leaves out an App that
+// the protocol does not allow. For an ID that it does not allow, ReportStatus
+// writes nothing and returns an error.
 func ReportStatus(w io.Writer, s Status) error {
+	if s.ID != "" && !ValidStatusID(s.ID) {
+		return fmt.Errorf("term: %q is no ID for a program status", s.ID)
+	}
+	if !statusWord(s.App, 32) {
+		s.App = ""
+	}
 	var sb strings.Builder
-	sb.WriteString("\x1b]7501;state=" + statusValue(s.State))
-	for _, p := range [][2]string{{"id", statusValue(s.ID)}, {"kind", statusValue(s.Kind)}, {"app", statusValue(s.App)},
+	sb.WriteString("\x1b]7501;state=" + s.State)
+	for _, p := range [][2]string{{"id", s.ID}, {"kind", s.Kind}, {"app", s.App},
 		{"title", statusText(s.Title, maxStatusTitle)}, {"msg", statusText(s.Msg, maxStatusMsg)}} {
 		if p[1] != "" {
 			sb.WriteString(":" + p[0] + "=" + p[1])
@@ -53,14 +62,23 @@ func ReportStatus(w io.Writer, s Status) error {
 	return err
 }
 
-// statusValue removes the characters that a value cannot have.
-func statusValue(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_.,+/=-", r) {
-			return r
+// ValidStatusID reports whether id can name a record other than that of the
+// program itself: 1 to 8 parts with a / between them, and 128 bytes at most. Each
+// part has 1 to 32 ASCII letters, digits, or characters of "_.+-".
+func ValidStatusID(id string) bool {
+	parts := strings.Split(id, "/")
+	for _, p := range parts {
+		if p == "" || !statusWord(p, 32) {
+			return false
 		}
-		return -1
-	}, s)
+	}
+	return len(parts) <= 8 && len(id) <= 128
+}
+
+func statusWord(s string, limit int) bool {
+	return len(s) <= limit && !strings.ContainsFunc(s, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && !strings.ContainsRune("_.+-", r)
+	})
 }
 
 func statusText(s string, limit int) string {
