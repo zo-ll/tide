@@ -341,7 +341,9 @@ func (d *decoder) osc() {
 		}
 		seq = append(seq, c)
 	}
-	if c, ok := parseColor(string(seq)); ok {
+	if s := string(seq); s == "7501;?" || strings.HasPrefix(s, "7501;?:") {
+		d.out <- Event{Kind: EventStatus}
+	} else if c, ok := parseColor(s); ok {
 		d.out <- Event{Kind: EventColor, Color: c}
 	}
 }

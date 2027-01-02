@@ -23,6 +23,9 @@ const (
 	EventColor // the answer to a question of term.QueryColors
 	EventTheme // the terminal changed its colors (term.EnableThemeReports)
 	EventFocus // the terminal got or lost the focus (term.EnableFocusReports)
+	// EventStatus: the terminal takes the reports of term.ReportStatus. It is the
+	// answer to term.QueryStatus.
+	EventStatus
 )
 
 // Event is one decoded unit of terminal input.

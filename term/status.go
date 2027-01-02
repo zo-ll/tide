@@ -1,0 +1,80 @@
+package term
+
+import (
+	"encoding/base64"
+	"io"
+	"strings"
+	"unicode/utf8"
+)
+
+// Status is what a program tells the terminal about its work, in the program
+// status protocol (OSC 7501):
+// https://www.superlogical.com/rex/docs/build/program-status
+type Status struct {
+	// ID names the record that the report replaces, such as "build/test", or ""
+	// for that of the program itself.
+	ID string
+	// State is idle, working, done, blocked or error. The state clear removes
+	// the record and those below it.
+	State string
+	Kind  string // what a blocked program waits for: permission, question, auth or ""
+	App   string // a stable name of the program, such as "cargo", or ""
+	Title string // a short label for people, or ""
+	Msg   string // one line of text for people, or ""
+}
+
+// The protocol refuses a report with a longer text, in bytes.
+const (
+	maxStatusTitle = 192
+	maxStatusMsg   = 2048
+)
+
+// QueryStatus asks the terminal if it takes the reports of ReportStatus. If it
+// does, input.Events returns an EventStatus. Other terminals do not answer.
+func QueryStatus(w io.Writer) error {
+	_, err := io.WriteString(w, "\x1b]7501;?\x1b\\")
+	return err
+}
+
+// ReportStatus tells the terminal the status of a program. The terminal decides
+// how to show it. Terminals that do not know it ignore it. ReportStatus removes
+// control characters from the texts and cuts long ones.
+func ReportStatus(w io.Writer, s Status) error {
+	var sb strings.Builder
+	sb.WriteString("\x1b]7501;state=" + statusValue(s.State))
+	for _, p := range [][2]string{{"id", statusValue(s.ID)}, {"kind", statusValue(s.Kind)}, {"app", statusValue(s.App)},
+		{"title", statusText(s.Title, maxStatusTitle)}, {"msg", statusText(s.Msg, maxStatusMsg)}} {
+		if p[1] != "" {
+			sb.WriteString(":" + p[0] + "=" + p[1])
+		}
+	}
+	sb.WriteString("\x1b\\")
+	_, err := io.WriteString(w, sb.String())
+	return err
+}
+
+// statusValue removes the characters that a value cannot have.
+func statusValue(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_.,+/=-", r) {
+			return r
+		}
+		return -1
+	}, s)
+}
+
+func statusText(s string, limit int) string {
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 || r >= 0x7f && r < 0xa0 {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(s, ""))
+	if len(s) > limit {
+		for !utf8.RuneStart(s[limit]) {
+			limit--
+		}
+		s = s[:limit]
+	}
+	return base64.StdEncoding.EncodeToString([]byte(s))
+}
