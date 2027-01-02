@@ -16,7 +16,7 @@ belong in the app; tide stays the small terminal surface underneath.
 
 | Package | What it has |
 | --- | --- |
-| [`term`](term) | `Terminal`: raw mode, alternate screen, mouse and kitty keyboard reports, cached size (`WatchResize`); cursor, clipboard, color and style sequences |
+| [`term`](term) | `Terminal`: raw mode, alternate screen, mouse and kitty keyboard reports, cached size (`WatchResize`); cursor, clipboard, color, style and program status (OSC 7501) sequences |
 | [`input`](input) | `Input`: an async byte reader; `Events` and `Decode`: `Key`, `Mouse`, paste and `Color` events |
 | [`screen`](screen) | `Frame`: a cell grid that writes only changed rows; `Viewport`: a scroll window; direct draw helpers |
 | [`widget`](widget) | `Field`, `Picker`, `Prompt`, `Confirm` and `Spinner` |

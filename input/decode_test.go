@@ -160,11 +160,21 @@ func TestDecodeColors(t *testing.T) {
 	}
 }
 
+func TestDecodeStatus(t *testing.T) {
+	for _, in := range []string{"\x1b]7501;?\x1b\\", "\x1b]7501;?:states=idle,done:kinds=auth\a"} {
+		evs := decodeAll(t, in+"x")
+		if len(evs) != 2 || evs[0].Kind != EventStatus || evs[1].Key.Rune != 'x' {
+			t.Errorf("%q: got %+v", in, evs)
+		}
+	}
+}
+
 // Other answers type nothing, and Alt+] stays a key.
 func TestDecodeOSCIsNoText(t *testing.T) {
 	for in, want := range map[string]string{
 		"\x1b]52;c;aGk=\x1b\\x":       "x",
 		"\x1b]11;nonsense\ax":         "x",
+		"\x1b]7501;state=done\ax":     "x",
 		"\x1b]4;999;rgb:0/0/0\x1b\\x": "x",
 		"\x1b]11;rgb:0/0\x1b[Ax":      "up x",
 		"\x1b]":                       "alt+]",
