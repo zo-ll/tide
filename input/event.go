@@ -23,6 +23,7 @@ const (
 	EventColor // the answer to a question of term.QueryColors
 	EventTheme // the terminal changed its colors (term.EnableThemeReports)
 	EventFocus // the terminal got or lost the focus (term.EnableFocusReports)
+	EventName  // the answer to term.QueryName
 )
 
 // Event is one decoded unit of terminal input.
@@ -34,6 +35,9 @@ type Event struct {
 	Color Color
 	// Focused tells, for EventFocus, whether the terminal has the focus now.
 	Focused bool
+	// Name is, for EventName, what the terminal calls itself, often with its
+	// version, such as "foot(1.25.0)".
+	Name string
 }
 
 // Color is a color that the terminal uses. Index is 0 to 255 for the palette,

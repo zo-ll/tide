@@ -183,6 +183,8 @@ func (d *decoder) escape() {
 		}
 	case ']':
 		d.osc()
+	case 'P':
+		d.dcs()
 	case 0x1b:
 		d.key(KeyEscape, 0, ModAlt)
 	default:
@@ -305,7 +307,7 @@ func (d *decoder) csi() {
 	}
 }
 
-// maxOSC is the length of the longest answer that osc reads, in bytes.
+// maxOSC is the length of the longest answer that rest reads, in bytes.
 const maxOSC = 4096
 
 // osc reads an OSC sequence, the answer to a question. Alt+] starts with the
@@ -328,6 +330,32 @@ func (d *decoder) osc() {
 		d.buf = append(seq, d.buf...)
 		return
 	}
+	if c, ok := parseColor(d.rest(seq)); ok {
+		d.out <- Event{Kind: EventColor, Color: c}
+	}
+}
+
+// dcs reads a DCS sequence, the answer to term.QueryName. Alt+Shift+P starts
+// with the same two bytes, so it is an answer only if ">|" follows.
+func (d *decoder) dcs() {
+	var seq []byte
+	for _, want := range []byte(">|") {
+		c, ok := d.next(EscTimeout)
+		if ok {
+			seq = append(seq, c)
+		}
+		if !ok || c != want {
+			d.key("", 'P', ModAlt)
+			d.buf = append(seq, d.buf...)
+			return
+		}
+	}
+	d.out <- Event{Kind: EventName, Name: d.rest(nil)}
+}
+
+// rest reads the rest of an OSC or DCS sequence after seq, and returns both
+// without the end.
+func (d *decoder) rest(seq []byte) string {
 	for len(seq) < maxOSC {
 		c, ok := d.next(seqTimeout)
 		if !ok || c == 0x07 {
@@ -341,9 +369,7 @@ func (d *decoder) osc() {
 		}
 		seq = append(seq, c)
 	}
-	if c, ok := parseColor(string(seq)); ok {
-		d.out <- Event{Kind: EventColor, Color: c}
-	}
+	return string(seq)
 }
 
 // parseColor reads the answer to OSC 4, 10, 11 or 12, such as

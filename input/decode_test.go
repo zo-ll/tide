@@ -160,6 +160,23 @@ func TestDecodeColors(t *testing.T) {
 	}
 }
 
+func TestDecodeName(t *testing.T) {
+	evs := decodeAll(t, "\x1bP>|foot(1.25.0)\x1b\\x")
+	if len(evs) != 2 || evs[0].Kind != EventName || evs[0].Name != "foot(1.25.0)" || evs[1].Key.Rune != 'x' {
+		t.Errorf("got %+v", evs)
+	}
+	for in, want := range map[string]string{
+		"\x1bP":       "alt+P",
+		"\x1bPx":      "alt+P x",
+		"\x1bP>x":     "alt+P > x",
+		"\x1bP\x1b[A": "alt+P up",
+	} {
+		if got := keyStrings(decodeAll(t, in)); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}
+
 // Other answers type nothing, and Alt+] stays a key.
 func TestDecodeOSCIsNoText(t *testing.T) {
 	for in, want := range map[string]string{
@@ -342,6 +359,7 @@ func TestDecodeSameEventsBufferedAndFed(t *testing.T) {
 		"osc not answer":  "\x1b]2x\x1b]",
 		"osc then esc":    "\x1b]11;rgb:1/2/3\x1b[A",
 		"osc at end":      "\x1b]11;rgb:1/2",
+		"name":            "\x1bP>|foot(1.25.0)\x1b\\\x1bP>x\x1bP",
 		"paste":           "\x1b[200~hi\x1b[A\n\x1b[201\x1b[201~x",
 		"paste at end":    "\x1b[200~unfinished\x1b[20",
 		"empty paste":     "\x1b[200~\x1b[201~",
