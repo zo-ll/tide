@@ -39,12 +39,18 @@ func QueryStatus(w io.Writer) error {
 
 // ReportStatus tells the terminal the status of a program. The terminal decides
 // how to show it. Terminals that do not know it ignore it. ReportStatus removes
-// control characters from the texts, cuts long ones, and leaves out an App that
-// the protocol does not allow. For an ID that it does not allow, ReportStatus
-// writes nothing and returns an error.
+// control characters from the texts, cuts long ones, and leaves out a Kind or an
+// App that the protocol does not allow. For such a State or ID, ReportStatus writes
+// nothing and returns an error.
 func ReportStatus(w io.Writer, s Status) error {
+	if s.State == "" || !statusWord(s.State, 32) {
+		return fmt.Errorf("term: %q is no state for a program status", s.State)
+	}
 	if s.ID != "" && !ValidStatusID(s.ID) {
 		return fmt.Errorf("term: %q is no ID for a program status", s.ID)
+	}
+	if !statusWord(s.Kind, 32) {
+		s.Kind = ""
 	}
 	if !statusWord(s.App, 32) {
 		s.App = ""

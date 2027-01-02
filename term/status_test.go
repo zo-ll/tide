@@ -15,6 +15,7 @@ func TestReportStatus(t *testing.T) {
 		{Status{ID: "1/build", State: "blocked", Kind: "auth", App: "brew", Title: "B", Msg: "a\x1b\nb"},
 			"state=blocked:id=1/build:kind=auth:app=brew:title=Qg==:msg=YWI="},
 		{Status{State: "done", App: "a:b;c\x1b"}, "state=done"},
+		{Status{State: "blocked", Kind: "question: now"}, "state=blocked"},
 	} {
 		var sb strings.Builder
 		if err := ReportStatus(&sb, c.s); err != nil {
@@ -28,6 +29,12 @@ func TestReportStatus(t *testing.T) {
 		var sb strings.Builder
 		if err := ReportStatus(&sb, Status{ID: id, State: "clear"}); err == nil || sb.Len() > 0 {
 			t.Errorf("ID %q: wrote %q, error %v", id, sb.String(), err)
+		}
+	}
+	for _, state := range []string{"", "error: disk full", "done\x1b\\"} {
+		var sb strings.Builder
+		if err := ReportStatus(&sb, Status{State: state}); err == nil || sb.Len() > 0 {
+			t.Errorf("state %q: wrote %q, error %v", state, sb.String(), err)
 		}
 	}
 	if id := "1/2/3/4/5/6/7/" + strings.Repeat("x", 32); !ValidStatusID(id) {
